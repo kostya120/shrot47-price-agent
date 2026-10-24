@@ -1,0 +1,11 @@
+.obsidian/workspace.json
+.obsidian/workspace-mobile.json
+.obsidian/plugins/obsidian-git/data.json
+.trash/
+__pycache__/
+.pytest_cache/
+.venv/
+venv/
+*.db
+*.sqlite3
+.env
