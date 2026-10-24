@@ -1,13 +1,12 @@
 """Russian auto slang dictionary mapping to canonical part names."""
 
 SLANG_DICT = {
-    # Power steering (more specific first)
+    # Power steering (MUST COME BEFORE generic "насос")
     "насос ГУР": "Насос гидроусилителя руля",
     "насос гур": "Насос гидроусилителя руля",
-    "насос гидрача": "Насос гидроусилителя руля",
     "гур": "Насос гидроусилителя руля",
     "гидрач": "Насос гидроусилителя руля",
-    "насос гур": "Насос гидроусилителя руля",
+    "насос гидрача": "Насос гидроусилителя руля",
 
     # Steering
     "рейка": "Рулевая рейка",
@@ -85,9 +84,9 @@ SLANG_DICT = {
     # Thermostat
     "термостат": "Термостат",
 
-    # Water pump
-    "помпа": "Водяной насос",
+    # Water pump (AFTER specific pump types to avoid conflicts)
     "водяной насос": "Водяной насос",
+    "помпа": "Водяной насос",
 
     # Clutch
     "сцепление": "Корзина сцепления",

@@ -34,8 +34,24 @@ class PartResolver:
         if detected_position and not position:
             position = detected_position
 
-        # Try slang dictionary
+        # Try slang dictionary with specific combinations first
+        # Check for multi-word slang first (e.g., "насос ГУР" before "насос")
         canonical = resolve_slang(query)
+        if canonical:
+            return canonical, side, position, completeness
+
+        # Try individual words in query against slang
+        query_lower = query.lower()
+        for slang_term, canonical_name in SLANG_DICT.items():
+            if slang_term.lower() in query_lower:
+                # If we found a match, check if it's more specific than a shorter match
+                if canonical:
+                    # Keep the longer/more specific match
+                    if len(slang_term) > len(canonical):
+                        canonical = canonical_name
+                else:
+                    canonical = canonical_name
+
         if canonical:
             return canonical, side, position, completeness
 
