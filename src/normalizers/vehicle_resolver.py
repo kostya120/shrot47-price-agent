@@ -380,6 +380,20 @@ class VehicleResolver:
         if match:
             return match.group(1).upper()
 
+        # Map engine descriptions to codes for common cases
+        text_lower = text.lower()
+        engine_mapping = {
+            "1.9 tdi": "AHB",  # Default 1.9 TDI code
+            "1.8 t": "AEB",   # Default 1.8T code
+            "1.8t": "AEB",
+            "2.0 tdi": "ALZ", # Default 2.0 TDI code
+            "2.0 fsi": "BAC", # Default 2.0 FSI code
+        }
+
+        for engine_desc, code in engine_mapping.items():
+            if engine_desc in text_lower:
+                return code
+
         return None
 
     def _extract_year(self, text: str) -> Optional[int]:

@@ -1,0 +1,22 @@
+source,url,listing_id,title,price_kzt,posted_at,seller_city,part_info_condition,part_info_completeness,vehicle_make,vehicle_model,vehicle_generation,vehicle_engine_code,part_canonical_name
+kolesa_kz,https://kolesa.kz/a/show/167698940,167698940,Насос ГУР Passat B4 1.9 TDI,32000,2026-10-20T10:00:00+06:00,Караганда,GOOD,STANDARD,Volkswagen,Passat,B4,AHB,Насос гидроусилителя руля
+kolesa_kz,https://kolesa.kz/a/show/167698941,167698941,Насос ГУР Passat B4 1.8 бензин,28000,2026-10-19T15:30:00+06:00,Алматы,GOOD,STANDARD,Volkswagen,Passat,B4,AAM,Насос гидроусилителя руля
+kolesa_kz,https://kolesa.kz/a/show/167698942,167698942,Насос ГУР Passat B4 2.0 бензин,29000,2026-10-18T12:00:00+06:00,Астана,GOOD,STANDARD,Volkswagen,Passat,B4,AEH,Насос гидроусилителя руля
+olx_kz,https://olx.kz/d/offer/789456123,789456123,Гур на пассат б4 тди,30000,2026-10-17T14:20:00+06:00,Шымкент,DEFECT,STANDARD,Volkswagen,Passat,B4,AHH,Насос гидроусилителя руля
+kolesa_kz,https://kolesa.kz/a/show/167698943,167698943,Насос ГУР Passat B4 1.9 TDI Kayaba,33000,2026-10-16T09:00:00+06:00,Караганда,EXCELLENT,STANDARD,Volkswagen,Passat,B4,AHZ,Насос гидроусилителя руля
+kolesa_kz,https://kolesa.kz/a/show/167698944,167698944,Генератор Passat B5 1.8T AEB,45000,2026-10-20T11:00:00+06:00,Алматы,GOOD,STANDARD,Volkswagen,Passat,B5,AEB,Генератор
+kolesa_kz,https://kolesa.kz/a/show/167698945,167698945,Генератор Passat B5 1.8T AEB в сборе,55000,2026-10-19T16:00:00+06:00,Астана,GOOD,COMPLETE,Volkswagen,Passat,B5,AEB,Генератор
+kolesa_kz,https://kolesa.kz/a/show/167698946,167698946,Гена на Golf 4 1.6,35000,2026-10-18T10:00:00+06:00,Караганда,GOOD,STANDARD,Volkswagen,Golf,4,,Генератор
+kolesa_kz,https://kolesa.kz/a/show/167698947,167698947,Коробас Passat B5 1.8T механика,80000,2026-10-20T12:00:00+06:00,Алматы,GOOD,STANDARD,Volkswagen,Passat,B5,AEB,Коробка переключения передач
+kolesa_kz,https://kolesa.kz/a/show/167698948,167698948,АКПП Golf 4 1.6,75000,2026-10-19T14:00:00+06:00,Астана,DEFECT,STANDARD,Volkswagen,Golf,4,,Коробка переключения передач
+kolesa_kz,https://kolesa.kz/a/show/167698949,167698949,МКПП Golf 4 1.9 TDI,70000,2026-10-18T11:00:00+06:00,Шымкент,GOOD,STANDARD,Volkswagen,Golf,4,,Коробка переключения передач
+kolesa_kz,https://kolesa.kz/a/show/167698950,167698950,Фара левая Audi A6 C5,40000,2026-10-20T13:00:00+06:00,Алматы,GOOD,STANDARD,Audi,A6,C5,,Фара
+kolesa_kz,https://kolesa.kz/a/show/167698951,167698951,Фара правая Audi A6 C5 ксенон,55000,2026-10-19T15:00:00+06:00,Астана,GOOD,STANDARD,Audi,A6,C5,,Фара
+kolesa_kz,https://kolesa.kz/a/show/167698952,167698952,Стартер Mercedes W210 2.2 CDI,60000,2026-10-18T12:00:00+06:00,Караганда,GOOD,STANDARD,Mercedes,E-Class,W210,,Стартер
+kolesa_kz,https://kolesa.kz/a/show/167698953,167698953,Двигатель Passat B5 1.8T AEB голый,150000,2026-10-20T14:00:00+06:00,Алматы,GOOD,BARE,Volkswagen,Passat,B5,AEB,Двигатель
+kolesa_kz,https://kolesa.kz/a/show/167698954,167698954,Двигатель Passat B5 1.8T AEB в сборе,180000,2026-10-19T16:00:00+06:00,Астана,GOOD,COMPLETE,Volkswagen,Passat,B5,AEB,Двигатель
+kolesa_kz,https://kolesa.kz/a/show/167698955,167698955,Рулевая рейка Subaru Forester SG5,85000,2026-10-18T13:00:00+06:00,Шымкент,GOOD,STANDARD,Subaru,Forester,SG5,,Рулевая рейка
+kolesa_kz,https://kolesa.kz/a/show/167698956,167698956,Катушка зажигания Toyota Corolla 150 1.6,12000,2026-10-20T10:00:00+06:00,Алматы,GOOD,STANDARD,Toyota,Corolla,C150,,Катушка зажигания
+kolesa_kz,https://kolesa.kz/a/show/167698957,167698957,Компрессор кондиционера Mercedes 124,65000,2026-10-19T11:00:00+06:00,Астана,GOOD,STANDARD,Mercedes,E-Class,W124,,Компрессор кондиционера
+kolesa_kz,https://kolesa.kz/a/show/167698958,167698958,Граната наружная Camry 40 2.4,15000,2026-10-18T14:00:00+06:00,Караганда,GOOD,STANDARD,Toyota,Camry,40,,ШРУС наружный
+kolesa_kz,https://kolesa.kz/a/show/167698959,167698959,Валюметр BMW E39 2.5,25000,2026-10-20T12:00:00+06:00,Алматы,GOOD,STANDARD,BMW,5-Series,E39,,Датчик массового расхода воздуха

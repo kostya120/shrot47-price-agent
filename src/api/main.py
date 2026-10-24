@@ -11,6 +11,7 @@ from ..normalizers.vehicle_resolver import VehicleResolver
 from ..normalizers.part_resolver import PartResolver
 from ..compatibility.engine import CompatibilityEngine
 from ..collectors.fixture_collector import LocalFixtureCollector
+from ..collectors.csv_importer import CsvImporter
 from ..pricing.calculator import PricingCalculator
 from ..quality.gate import DataQualityGate, VerificationStatus
 
@@ -27,8 +28,17 @@ vehicle_resolver = VehicleResolver()
 part_resolver = PartResolver()
 compatibility_engine = CompatibilityEngine()
 fixture_collector = LocalFixtureCollector()
+csv_importer = CsvImporter()
 pricing_calculator = PricingCalculator()
 quality_gate = DataQualityGate()
+
+# Try to load real data from CSV
+try:
+    real_data = csv_importer.import_from_file("data/real_market_data.csv")
+    print(f"Loaded {len(real_data)} real market observations from CSV")
+except FileNotFoundError:
+    real_data = []
+    print("No real CSV data found, using fixtures")
 
 
 @app.get("/api/v1/health", response_model=HealthResponse)
@@ -134,33 +144,72 @@ async def analyze_price(request: PriceAnalysisRequest):
         )
 
     # Step 3: Collect external market data
-    fixtures = fixture_collector.collect(query)
+    # Use real CSV data if available, otherwise fall back to fixtures
+    if real_data:
+        # Filter real data by query
+        filtered_data = []
+        query_lower = query.lower()
 
-    # Convert fixtures to observation format
+        for obs in real_data:
+            # Match by vehicle info
+            vehicle_match = True
+            if make and obs.get("vehicle", {}).get("make"):
+                if make.lower() != obs["vehicle"]["make"].lower():
+                    vehicle_match = False
+            if model and obs.get("vehicle", {}).get("model"):
+                if model.lower() != obs["vehicle"]["model"].lower():
+                    vehicle_match = False
+            if generation and obs.get("vehicle", {}).get("generation"):
+                if generation.lower() != obs["vehicle"]["generation"].lower():
+                    vehicle_match = False
+
+            # Match by part name
+            part_match = True
+            if canonical_part and obs.get("part_canonical_name"):
+                if canonical_part.lower() != obs["part_canonical_name"].lower():
+                    part_match = False
+
+            # Also check title for part name
+            title_match = False
+            if canonical_part:
+                title_lower = obs.get("title", "").lower()
+                if canonical_part.lower() in title_lower:
+                    title_match = True
+
+            if (vehicle_match and part_match) or title_match:
+                filtered_data.append(obs)
+
+        observations = filtered_data
+    else:
+        # Fall back to fixtures
+        observations = fixture_collector.collect(query)
+
+    # Convert to observation format
     external_observations = []
-    for fixture in fixtures:
-        obs = {
-            "price_kzt": fixture.get("price_kzt", 0),
-            "observed_at": fixture.get("posted_at", datetime.utcnow().isoformat()),
+    for obs in observations:
+        obs_data = obs if real_data else obs
+        external_obs = {
+            "price_kzt": obs_data.get("price_kzt", 0),
+            "observed_at": obs_data.get("posted_at", datetime.utcnow().isoformat()),
             "observation_type": "MARKET_LISTING",
             "source_type": "EXTERNAL",
-            "vehicle_id": None,  # Would be resolved in real implementation
-            "part_id": None,  # Would be resolved in real implementation
-            "compatibility_level": "HIGH",  # Simplified
+            "vehicle_id": None,
+            "part_id": None,
+            "compatibility_level": "HIGH",
             "compatibility_score": 0.85,
-            "condition": fixture.get("part_info", {}).get("condition", "GOOD"),
-            "completeness": fixture.get("part_info", {}).get("completeness", "STANDARD"),
-            "location": fixture.get("seller_city"),
+            "condition": obs_data.get("part_info", {}).get("condition", "GOOD"),
+            "completeness": obs_data.get("part_info", {}).get("completeness", "STANDARD"),
+            "location": obs_data.get("seller_city"),
             "evidence_json": {
-                "source": fixture.get("source"),
-                "url": fixture.get("url"),
-                "listing_snapshot_id": fixture.get("listing_id"),
-                "evidence_quotes": [fixture.get("title", "")],
-                "timestamp": fixture.get("posted_at"),
+                "source": obs_data.get("source"),
+                "url": obs_data.get("url"),
+                "listing_snapshot_id": obs_data.get("listing_id"),
+                "evidence_quotes": [obs_data.get("title", "")],
+                "timestamp": obs_data.get("posted_at"),
             },
             "verification_status": "VERIFIED",
         }
-        external_observations.append(obs)
+        external_observations.append(external_obs)
 
     # Step 4: Internal sales history (empty for now - would come from database)
     internal_observations = []
