@@ -240,15 +240,11 @@ class CompatibilityEngine:
             # If engine code not specified, it's ambiguous
             if not engine_code:
                 rule = self.ambiguity_rules["passat_b4_pump"]
-                # Add realistic prices for variants
-                variants_with_prices = []
-                for variant in rule["variants"]:
-                    variant_with_price = variant.copy()
-                    variant_with_price["quick_sale_price"] = 25000 if "бензин" in variant["variant"].lower() else 28000
-                    variant_with_price["recommended_price"] = 30000 if "бензин" in variant["variant"].lower() else 33000
-                    variant_with_price["upper_market_price"] = 35000 if "бензин" in variant["variant"].lower() else 38000
-                    variants_with_prices.append(variant_with_price)
-                return True, rule["required_clarifications"], variants_with_prices
+                # Compatibility rules have no verified market evidence.
+                # Preserve variant descriptions, but never fabricate a price corridor.
+                return True, rule["required_clarifications"], [
+                    variant.copy() for variant in rule["variants"]
+                ]
 
         # Check for other ambiguous cases
         if (

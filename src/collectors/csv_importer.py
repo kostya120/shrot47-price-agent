@@ -27,6 +27,7 @@ class CsvImporter:
             for row in reader:
                 obs = {
                     "source": row.get("source", "manual"),
+                    "verification_status": row.get("verification_status", "UNVERIFIED"),
                     "url": row.get("url"),
                     "listing_id": row.get("listing_id"),
                     "title": row.get("title", ""),

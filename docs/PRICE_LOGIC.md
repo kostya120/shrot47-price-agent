@@ -288,7 +288,7 @@ Observations with `price_kzt <= 0` are automatically `REJECTED` by Data Quality 
 For parts with known variant conflicts (e.g., Passat B4 power steering pump):
 - Return `status = "AMBIGUOUS_PART_VARIANT"`
 - Include `clarifying_questions` array
-- Include `variant_splits` with separate price corridors for each variant
+- Include `variant_splits` with variant descriptions and null price fields. Compatibility rules do not contain market evidence; they must never emit fixed price corridors.
 - Do not return a single unified price
 
 ### 5. Missing Condition/Completeness
@@ -322,3 +322,12 @@ All calculations are pure functions with no side effects — safe for concurrent
 See `tests/test_pricing_math.py` for unit tests of each formula.
 
 Golden test case #21 in `tests/test_golden_25_cases.py` specifically tests IQR outlier rejection.
+
+
+### Evidence gate (2026-10-29)
+
+The HTTP pricing path accepts only CSV observations explicitly marked `verification_status=VERIFIED`. Missing status defaults to `UNVERIFIED`; importing a CSV is not evidence verification. The current one-row OLX CSV stays preserved and unverified. Empty or missing data never falls back to synthetic fixtures. Fixtures remain available to isolated tests only.
+
+Price matching requires known query make, model and part, matching vehicle identity (including generation/engine when specified), and matching canonical part. A title match cannot override vehicle mismatch. Insufficient validated observations return `INSUFFICIENT_DATA` with null recommendation fields. Mark observations VERIFIED only after a separate evidence review; this change does not verify the remaining listing or fix vehicle resolver coverage.
+
+Regression coverage: `tests/test_price_evidence.py` checks the retained one-row CSV, ambiguity corridors, empty-data fixture fallback, unverified rows, vehicle mismatch and a positive verified-data control.

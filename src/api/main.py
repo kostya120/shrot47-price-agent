@@ -38,7 +38,7 @@ try:
     print(f"Loaded {len(real_data)} real market observations from CSV")
 except FileNotFoundError:
     real_data = []
-    print("No real CSV data found, using fixtures")
+    print("No real CSV data found; price analysis will return insufficient data")
 
 
 @app.get("/api/v1/health", response_model=HealthResponse)
@@ -143,51 +143,32 @@ async def analyze_price(request: PriceAnalysisRequest):
             evidence_items=[],
         )
 
-    # Step 3: Collect external market data
-    # Use real CSV data if available, otherwise fall back to fixtures
-    if real_data:
-        # Filter real data by query
-        filtered_data = []
-        query_lower = query.lower()
-
-        for obs in real_data:
-            # Match by vehicle info
-            vehicle_match = True
-            if make and obs.get("vehicle", {}).get("make"):
-                if make.lower() != obs["vehicle"]["make"].lower():
-                    vehicle_match = False
-            if model and obs.get("vehicle", {}).get("model"):
-                if model.lower() != obs["vehicle"]["model"].lower():
-                    vehicle_match = False
-            if generation and obs.get("vehicle", {}).get("generation"):
-                if generation.lower() != obs["vehicle"]["generation"].lower():
-                    vehicle_match = False
-
-            # Match by part name
-            part_match = True
-            if canonical_part and obs.get("part_canonical_name"):
-                if canonical_part.lower() != obs["part_canonical_name"].lower():
-                    part_match = False
-
-            # Also check title for part name
-            title_match = False
-            if canonical_part:
-                title_lower = obs.get("title", "").lower()
-                if canonical_part.lower() in title_lower:
-                    title_match = True
-
-            if (vehicle_match and part_match) or title_match:
-                filtered_data.append(obs)
-
-        observations = filtered_data
-    else:
-        # Fall back to fixtures
-        observations = fixture_collector.collect(query)
+    # Only explicitly verified observations can support customer-visible prices.
+    # Empty/missing CSV data must not enable synthetic fixture fallback.
+    observations = []
+    for obs in real_data:
+        vehicle = obs.get("vehicle", {})
+        if obs.get("verification_status") != "VERIFIED":
+            continue
+        if not make or not model or not canonical_part:
+            continue
+        if any(
+            not vehicle.get(field) or value.casefold() != vehicle[field].casefold()
+            for field, value in (("make", make), ("model", model))
+        ):
+            continue
+        if generation and generation.casefold() != (vehicle.get("generation") or "").casefold():
+            continue
+        if engine_code and engine_code.casefold() != (vehicle.get("engine_code") or "").casefold():
+            continue
+        if canonical_part.casefold() != (obs.get("part_canonical_name") or "").casefold():
+            continue
+        observations.append(obs)
 
     # Convert to observation format
     external_observations = []
     for obs in observations:
-        obs_data = obs if real_data else obs
+        obs_data = obs
         external_obs = {
             "price_kzt": obs_data.get("price_kzt", 0),
             "observed_at": obs_data.get("posted_at", datetime.utcnow().isoformat()),
