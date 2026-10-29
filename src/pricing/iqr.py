@@ -1,16 +1,21 @@
 """IQR outlier filtering using Tukey's method."""
 
 from typing import List, Tuple, Optional
-import math
 
 
 class IQROutlierFilter:
     """Filters outliers using Tukey's IQR method."""
 
-    def filter_outliers(
-        self,
-        prices: List[int]
-    ) -> Tuple[List[int], List[bool], Optional[int], Optional[int], Optional[int], Optional[int], Optional[int], Optional[int]]:
+    def filter_outliers(self, prices: List[int]) -> Tuple[
+        List[int],
+        List[bool],
+        Optional[int],
+        Optional[int],
+        Optional[int],
+        Optional[int],
+        Optional[int],
+        Optional[int],
+    ]:
         """
         Filter outliers from price list using IQR method.
 
@@ -28,11 +33,11 @@ class IQROutlierFilter:
                 sorted_prices,
                 [False] * n,
                 sorted_prices[0],
-                sorted_prices[n // 4],
-                sorted_prices[n // 2],
-                sorted_prices[3 * n // 4],
+                self._percentile(sorted_prices, 25),
+                self._percentile(sorted_prices, 50),
+                self._percentile(sorted_prices, 75),
                 sorted_prices[-1],
-                sorted_prices[-1] - sorted_prices[0]
+                self._percentile(sorted_prices, 75) - self._percentile(sorted_prices, 25),
             )
 
         # Sort prices
@@ -64,7 +69,6 @@ class IQROutlierFilter:
 
         # Recalculate statistics on clean prices
         if clean_prices:
-            clean_n = len(clean_prices)
             min_kzt = clean_prices[0]
             q1_kzt = self._percentile(clean_prices, 25)
             median_kzt = self._percentile(clean_prices, 50)

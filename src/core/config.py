@@ -1,14 +1,19 @@
 """Configuration management for Price Agent."""
 
-from pydantic_settings import BaseSettings
+from pydantic_settings import BaseSettings, SettingsConfigDict
 from functools import lru_cache
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 
 class Settings(BaseSettings):
     """Application settings loaded from environment variables."""
 
     # Database
-    database_url: str = "sqlite+aiosqlite:///./shrot47.db"
+    database_url: str = f"sqlite+aiosqlite:///{PROJECT_ROOT / 'shrot47.db'}"
+    demo_mode: bool = False
+    market_csv_path: Path = PROJECT_ROOT / "data" / "real_market_data.csv"
 
     # Optional LLM API Keys (not required for core functionality)
     openai_api_key: str | None = None
@@ -23,9 +28,7 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     timezone: str = "Asia/Almaty"
 
-    class Config:
-        env_file = ".env"
-        case_sensitive = False
+    model_config = SettingsConfigDict(env_file=str(PROJECT_ROOT / ".env"), case_sensitive=False)
 
 
 @lru_cache()

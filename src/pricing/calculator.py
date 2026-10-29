@@ -1,11 +1,13 @@
 """Main pricing calculator combining IQR, time-decay, and confidence scoring."""
 
-from typing import List, Dict, Any, Optional, Tuple
+from typing import List, Dict, Any, Optional
 from datetime import datetime, timezone
 import math
 
 from .iqr import IQROutlierFilter
 from .time_decay import TimeDecayWeighter
+from ..core.dates import as_utc
+from ..schemas.price import ManagerOverrides
 
 
 class PricingCalculator:
@@ -34,20 +36,18 @@ class PricingCalculator:
         if analysis_date is None:
             analysis_date = datetime.now(timezone.utc)
 
-        # Normalize observation dates to UTC if they're timezone-aware
-        for obs in external_observations + internal_observations:
-            observed_at = obs.get("observed_at")
-            if isinstance(observed_at, str):
-                try:
-                    parsed = datetime.fromisoformat(observed_at)
-                    if parsed.tzinfo is None:
-                        parsed = parsed.replace(tzinfo=timezone.utc)
-                    obs["observed_at"] = parsed
-                except ValueError:
-                    obs["observed_at"] = analysis_date
+        analysis_date = as_utc(analysis_date)
+        external_observations = self._valid_dates(external_observations, analysis_date)
+        internal_observations = self._valid_dates(internal_observations, analysis_date)
+        if isinstance(manager_overrides, ManagerOverrides):
+            manager_overrides = manager_overrides.model_dump()
+        elif manager_overrides:
+            manager_overrides = ManagerOverrides.model_validate(manager_overrides).model_dump()
 
         # Process external data
-        external_prices = [obs["price_kzt"] for obs in external_observations if obs.get("price_kzt", 0) > 0]
+        external_prices = [
+            obs["price_kzt"] for obs in external_observations if obs.get("price_kzt", 0) > 0
+        ]
         (
             clean_external_prices,
             outlier_flags,
@@ -58,6 +58,14 @@ class PricingCalculator:
             ext_max,
             ext_iqr,
         ) = self.iqr_filter.filter_outliers(external_prices)
+        # IQR flags correspond to ascending prices. Keep provenance aligned with prices.
+        sorted_external = sorted(external_observations, key=lambda obs: obs["price_kzt"])
+        clean_external = [obs for obs, flag in zip(sorted_external, outlier_flags) if not flag]
+        final_sales = [
+            obs
+            for obs in internal_observations
+            if obs.get("observation_type") == "FINAL_SALE_PRICE"
+        ]
 
         # Process internal data
         internal_weighted_median = self.time_decay_weighter.calculate_weighted_median(
@@ -66,6 +74,10 @@ class PricingCalculator:
         total_internal_weight = self.time_decay_weighter.calculate_total_weight(
             internal_observations, analysis_date
         )
+
+        # Asking prices alone must never generate an internal-only recommendation.
+        if not clean_external and not final_sales:
+            total_internal_weight = 0
 
         # Calculate adaptive internal confidence
         alpha = min(0.70, total_internal_weight / (total_internal_weight + 2.5))
@@ -85,18 +97,28 @@ class PricingCalculator:
 
         # Calculate final prices
         recommended_price = self._round_to_500(base_price * k_cond * k_mgr)
-        quick_sale_price = self._round_to_500(min(ext_q1 if ext_q1 else 0, 0.85 * recommended_price))
-        upper_market_price = self._round_to_500(max(ext_q3 if ext_q3 else 0, 1.15 * recommended_price))
+        quick_sale_price = self._round_to_500(
+            min(
+                ext_q1 if ext_q1 is not None else 0.85 * recommended_price, 0.85 * recommended_price
+            )
+        )
+        upper_market_price = self._round_to_500(
+            max(ext_q3 if ext_q3 else 0, 1.15 * recommended_price)
+        )
 
         # Apply manager overrides
-        if manager_overrides:
+        if base_price <= 0:
+            recommended_price = quick_sale_price = upper_market_price = 0
+        elif manager_overrides:
             min_price = manager_overrides.get("min_price_kzt")
             max_price = manager_overrides.get("max_price_kzt")
 
-            if min_price and quick_sale_price < min_price:
-                quick_sale_price = self._round_to_500(min_price)
-            if max_price and upper_market_price > max_price:
-                upper_market_price = self._round_to_500(max_price)
+            lower = ((min_price or 0) + 499) // 500 * 500
+            upper = max_price // 500 * 500 if max_price is not None else math.inf
+            quick_sale_price, recommended_price, upper_market_price = [
+                int(min(upper, max(lower, price)))
+                for price in (quick_sale_price, recommended_price, upper_market_price)
+            ]
 
         # Calculate confidence score
         confidence_score = self._calculate_confidence_score(
@@ -104,7 +126,7 @@ class PricingCalculator:
             ext_median,
             ext_iqr,
             internal_observations,
-            external_observations + internal_observations,
+            clean_external + internal_observations,
             analysis_date,
         )
 
@@ -115,6 +137,7 @@ class PricingCalculator:
 
         return {
             "external_count": len(external_observations),
+            "external_clean_count": len(clean_external),
             "external_outliers_removed": len(outlier_flags) - len(clean_external_prices),
             "external_min_kzt": ext_min,
             "external_q1_kzt": ext_q1,
@@ -123,7 +146,14 @@ class PricingCalculator:
             "external_max_kzt": ext_max,
             "external_iqr_kzt": ext_iqr,
             "internal_verified_count": len(internal_observations),
-            "internal_weighted_median_kzt": int(internal_weighted_median) if internal_weighted_median > 0 else None,
+            "internal_final_sales_count": len(final_sales),
+            "internal_asking_count": sum(
+                obs.get("observation_type") == "ASKING_PRICE" for obs in internal_observations
+            ),
+            "used_observations": clean_external + internal_observations,
+            "internal_weighted_median_kzt": (
+                int(internal_weighted_median) if internal_weighted_median > 0 else None
+            ),
             "internal_last_sale_kzt": last_sale_kzt,
             "quick_sale_price_kzt": quick_sale_price,
             "recommended_price_kzt": recommended_price,
@@ -143,7 +173,7 @@ class PricingCalculator:
     ) -> float:
         """Calculate base price combining external and internal data."""
         # Check for insufficient data
-        if n_external + (1 if total_internal_weight >= 1.0 else 0) < 2:
+        if n_external < 2 and total_internal_weight < 1.0:
             return 0.0
 
         # Case 1: Both external and internal data
@@ -181,6 +211,8 @@ class PricingCalculator:
 
     def _round_to_500(self, value: float) -> int:
         """Round to nearest 500."""
+        if not math.isfinite(value):
+            raise ValueError("Price outside supported numeric range")
         return int(500 * round(value / 500))
 
     def _calculate_confidence_score(
@@ -196,17 +228,20 @@ class PricingCalculator:
         score = 0
 
         # Component 1: Sample size (max 30)
-        c_sample = min(30, 5 * n_clean)
+        c_sample = min(30, 5 * (n_clean + len(internal_observations)))
         score += c_sample
 
         # Component 2: Match quality (max 25)
         # For now, assume HIGH match if we have both vehicle and part
         # In real implementation, this would check compatibility levels
-        c_match = 15  # Default to HIGH
+        levels = {obs.get("compatibility_level") for obs in all_observations}
+        c_match = (
+            25 if "EXACT" in levels else 15 if "HIGH" in levels else 5 if "MEDIUM" in levels else 0
+        )
         score += c_match
 
         # Component 3: Market spread (max 20)
-        if external_median and external_iqr:
+        if external_median and external_iqr is not None:
             delta = external_iqr / external_median if external_median > 0 else 0
             if delta <= 0.25:
                 c_spread = 20
@@ -217,8 +252,14 @@ class PricingCalculator:
             score += c_spread
 
         # Component 4: Internal data (max 15)
-        final_sales = [obs for obs in internal_observations if obs.get("observation_type") == "FINAL_SALE_PRICE"]
-        asking_prices = [obs for obs in internal_observations if obs.get("observation_type") == "ASKING_PRICE"]
+        final_sales = [
+            obs
+            for obs in internal_observations
+            if obs.get("observation_type") == "FINAL_SALE_PRICE"
+        ]
+        asking_prices = [
+            obs for obs in internal_observations if obs.get("observation_type") == "ASKING_PRICE"
+        ]
 
         if len(final_sales) >= 2:
             c_internal = 15
@@ -250,6 +291,23 @@ class PricingCalculator:
 
         return min(100, score)
 
+    @staticmethod
+    def _valid_dates(
+        observations: List[Dict[str, Any]], analysis_date: datetime
+    ) -> List[Dict[str, Any]]:
+        valid = []
+        for obs in observations:
+            try:
+                observed_at = as_utc(obs.get("observed_at"))
+            except (ValueError, TypeError):
+                continue
+            if observed_at > analysis_date or observed_at.year < 1990:
+                continue
+            if type(obs.get("price_kzt")) is not int or obs["price_kzt"] <= 0:
+                continue
+            valid.append({**obs, "observed_at": observed_at})
+        return valid
+
     def _get_confidence_level(self, score: int) -> str:
         """Get confidence level from score."""
         if score >= 75:
@@ -262,7 +320,8 @@ class PricingCalculator:
     def _get_last_sale_price(self, internal_observations: List[Dict[str, Any]]) -> Optional[int]:
         """Get most recent final sale price."""
         final_sales = [
-            obs for obs in internal_observations
+            obs
+            for obs in internal_observations
             if obs.get("observation_type") == "FINAL_SALE_PRICE"
         ]
 
@@ -270,9 +329,6 @@ class PricingCalculator:
             return None
 
         # Sort by observed_at descending
-        final_sales.sort(
-            key=lambda x: x.get("observed_at", ""),
-            reverse=True
-        )
+        final_sales.sort(key=lambda x: x.get("observed_at", ""), reverse=True)
 
         return final_sales[0].get("price_kzt")

@@ -13,10 +13,7 @@ class DeduplicationEngine:
         self.seen_phone_hashes = {}  # phone_hash -> list of observation_ids
         self.seen_description_hashes = {}  # description_hash -> list of observation_ids
 
-    def deduplicate_listings(
-        self,
-        listings: List[Dict[str, Any]]
-    ) -> List[Dict[str, Any]]:
+    def deduplicate_listings(self, listings: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         """
         Deduplicate listings by URL, seller phone, and description.
 
@@ -24,6 +21,7 @@ class DeduplicationEngine:
             List of unique listings
         """
         unique_listings = []
+        self.reset()
 
         for listing in listings:
             url = listing.get("url")
