@@ -27,6 +27,8 @@ request must exist and match on each observation, including engine code, side an
 Matching a title cannot override an attribute conflict. A displacement such as `1.9 TDI`
 does not establish a unique engine code. Known ambiguous variants return questions and null
 prices, without invented variant corridors.
+Generation slang such as `б5` only supplies a missing make/model; an explicit Audi A4
+or Volkswagen Golf is never replaced with Passat.
 
 Completeness precedence is explicit request value, query text, then `STANDARD`.
 `UNKNOWN` is treated as `STANDARD`; bare and complete assemblies are never pooled.
@@ -34,6 +36,10 @@ CSV side/position can be supplied as `part_info_side` and `part_info_position`.
 Condition remains a target-price factor: GOOD/UNKNOWN 1.0, DEFECT 0.8, EXCELLENT 1.15.
 
 Duplicates are removed per request, preferring the newest snapshot of a repeated URL.
+Internal observations are deduplicated by source event, vehicle, part attributes and price
+type, keeping the newest observation. The most specific available reference is used:
+`sale_id`, then `crm_record_id`, `call_id`, or `conversation_id`. Different sales in one
+conversation and asking/final prices remain separate observations.
 Evidence in the response comes from observations used after IQR filtering. Market `count`
 is the accepted count before IQR, and `outliers_removed` reports the removed subset.
 

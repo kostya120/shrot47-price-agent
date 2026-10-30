@@ -79,6 +79,9 @@ class CompatibilityEngine:
             for field in fields:
                 wanted = query_attrs.get(field)
                 actual = obs_attrs.get(field)
+                if field == "completeness":
+                    wanted = "STANDARD" if not wanted or wanted == "UNKNOWN" else wanted
+                    actual = "STANDARD" if not actual or actual == "UNKNOWN" else actual
                 if wanted and wanted != "UNKNOWN":
                     if not actual or actual == "UNKNOWN":
                         return CompatibilityLevel.LOW, 0.2

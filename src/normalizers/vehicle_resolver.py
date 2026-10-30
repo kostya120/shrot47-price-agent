@@ -85,15 +85,6 @@ class VehicleResolver:
         """Extract vehicle make from text."""
         text_lower = text.lower()
 
-        # Check for slang generation shortcuts without explicit model name
-        # "б4", "б5", "б6", "б7" (Cyrillic B + digit) → VW Passat
-        if re.search(r"\bб[4-7]\b", text_lower):
-            return "Volkswagen"
-
-        # "а6 с5" (Cyrillic A + digit + C + digit) → Audi
-        if re.search(r"\bа[346]\s*с[45]\b", text_lower):
-            return "Audi"
-
         # Model-to-make mapping (when model strongly indicates make)
         # Longer model names should be checked first to avoid false matches
         model_to_make = {
@@ -117,6 +108,10 @@ class VehicleResolver:
             "a6": "Audi",
             "a8": "Audi",
             "a3": "Audi",
+            "а4": "Audi",
+            "а6": "Audi",
+            "а8": "Audi",
+            "а3": "Audi",
             "camry": "Toyota",
             "corolla": "Toyota",
             "rav4": "Toyota",
@@ -167,11 +162,6 @@ class VehicleResolver:
             "6": "Mazda",
         }
 
-        # Check model-to-make mapping first (sorted by length to prioritize longer names)
-        for model in sorted(model_to_make.keys(), key=len, reverse=True):
-            if re.search(r"(?<!\w)" + re.escape(model) + r"(?!\w)", text_lower):
-                return model_to_make[model]
-
         # Cyrillic to Latin mapping for common makes
         cyrillic_to_latin = {
             "фольксваген": "Volkswagen",
@@ -215,6 +205,14 @@ class VehicleResolver:
         if "vw" in text_lower or "v.w." in text_lower:
             return "Volkswagen"
 
+        # Infer the make from an explicit model before using generation slang.
+        for model in sorted(model_to_make.keys(), key=len, reverse=True):
+            if re.search(r"(?<!\w)" + re.escape(model) + r"(?!\w)", text_lower):
+                return model_to_make[model]
+
+        if re.search(r"\bб[4-7]\b", text_lower):
+            return "Volkswagen"
+
         # Try fuzzy matching with lower threshold
         match = process.extractOne(
             text,
@@ -230,11 +228,6 @@ class VehicleResolver:
     def _extract_model(self, text: str, make: str) -> Optional[str]:
         """Extract vehicle model from text."""
         text_lower = text.lower()
-
-        # Slang generation shortcuts → model detection
-        # VW: "б4", "б5", "б6", "б7" → Passat
-        if make == "Volkswagen" and re.search(r"\bб[4-7]\b", text_lower):
-            return "Passat"
 
         # Audi: "а6 с5" → A6
         if make == "Audi" and re.search(r"\bа[346]\s*с[45]\b", text_lower):
@@ -372,6 +365,10 @@ class VehicleResolver:
         for model in models:
             if model.lower() in text_lower:
                 return model
+
+        # Only infer Passat from generation slang when no model was found.
+        if make == "Volkswagen" and re.search(r"\bб[4-7]\b", text_lower):
+            return "Passat"
 
         # Try fuzzy matching
         if models:

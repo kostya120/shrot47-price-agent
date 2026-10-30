@@ -1,6 +1,7 @@
 """Exercise real HTTP validation, matching and SQLite reads end to end."""
 
 import copy
+import json
 import sqlite3
 from datetime import datetime, timedelta, timezone
 
@@ -174,7 +175,8 @@ def seed_history(
     status="VERIFIED",
     engine_code="AEB",
     observation_type="FINAL_SALE_PRICE",
-    evidence='{"source":"crm","sale_id":1,"evidence_quotes":["Оплачено 30000"]}',
+    evidence=None,
+    completeness="STANDARD",
 ):
     with sqlite3.connect(path) as connection:
         connection.execute(
@@ -189,11 +191,15 @@ def seed_history(
                 """INSERT INTO price_observations
                 (observation_type,source_type,vehicle_id,part_id,compatibility_level,compatibility_score,
                  price_kzt,condition,completeness,observed_at,evidence_json,verification_status,created_at)
-                VALUES (?,'INTERNAL_CRM',1,1,'HIGH',0.85,30000,'GOOD','STANDARD',?,?,?,CURRENT_TIMESTAMP)""",
+                VALUES (?,'INTERNAL_CRM',1,1,'HIGH',0.85,30000,'GOOD',?,?,?,?,CURRENT_TIMESTAMP)""",
                 (
                     observation_type,
+                    completeness,
                     (NOW - timedelta(days=index)).replace(tzinfo=None).isoformat(),
-                    evidence,
+                    evidence if evidence is not None else json.dumps({
+                        "source": "crm", "sale_id": index,
+                        "evidence_quotes": ["Оплачено 30000"],
+                    }),
                     status,
                 ),
             )
@@ -210,6 +216,43 @@ async def test_internal_history_without_market(monkeypatch, history_database):
     assert body["shrot47_recommendation"]["recommended_price"] == 30000
     assert body["shrot47_recommendation"]["quick_sale_price"] == 25500
     assert len(body["evidence_items"]) == 2
+
+
+@pytest.mark.parametrize("reference", ["sale_id", "crm_record_id", "call_id", "conversation_id"])
+async def test_repeated_internal_event_cannot_supply_two_samples(
+    monkeypatch, history_database, reference
+):
+    monkeypatch.setattr(main, "real_data", [])
+    seed_history(history_database, evidence=json.dumps({
+        "source": "crm", reference: 1, "evidence_quotes": ["Оплачено 30000"],
+    }))
+    with sqlite3.connect(history_database) as connection:
+        connection.execute("UPDATE price_observations SET price_kzt=50000 WHERE observation_id=2")
+    response = await post({"query": "Генератор Passat B5 AEB"})
+    assert_no_price(response)
+    assert response.json()["shrot47_history"]["verified_sales_count"] == 1
+    assert response.json()["shrot47_history"]["last_sale_kzt"] == 30000
+
+
+async def test_unknown_history_completeness_is_standard(monkeypatch, history_database):
+    monkeypatch.setattr(main, "real_data", [])
+    seed_history(history_database, completeness="UNKNOWN")
+    response = await post({"query": "Генератор Passat B5 AEB"})
+    assert response.json()["status"] == "OK"
+    assert response.json()["shrot47_history"]["verified_sales_count"] == 2
+    for completeness in ("BARE", "COMPLETE"):
+        assert_no_price(await post({
+            "query": "Генератор Passat B5 AEB", "completeness": completeness,
+        }))
+
+
+@pytest.mark.parametrize("query", ["Генератор Audi A4 б5 AEB", "Генератор ауди а4 б5 AEB"])
+async def test_audi_cyrillic_generation_does_not_use_passat_prices(monkeypatch, query):
+    monkeypatch.setattr(main, "real_data", [listing(), listing(2)])
+    response = await post({"query": query})
+    assert_no_price(response)
+    assert response.json()["normalized_vehicle"]["make"] == "Audi"
+    assert response.json()["normalized_vehicle"]["model"] == "A4"
 
 
 @pytest.mark.parametrize(
