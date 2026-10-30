@@ -1,19 +1,35 @@
 """Pydantic schemas for price analysis API."""
 
-from pydantic import BaseModel, Field
-from typing import Optional, List, Dict, Any
+from pydantic import BaseModel, Field, ConfigDict, StringConstraints, model_validator
+from typing import Optional, List, Literal, Annotated
 from datetime import datetime
+
+
+class ManagerOverrides(BaseModel):
+    """Validated adjustments, also usable directly by the calculator."""
+
+    model_config = ConfigDict(extra="forbid")
+    markup_percent: float = Field(0, gt=-100, allow_inf_nan=False)
+    min_price_kzt: int | None = Field(None, ge=0, strict=True)
+    max_price_kzt: int | None = Field(None, ge=0, strict=True)
+
+    @model_validator(mode="after")
+    def validate_corridor(self):
+        low = ((self.min_price_kzt or 0) + 499) // 500 * 500
+        high = self.max_price_kzt
+        if high is not None and low > high // 500 * 500:
+            raise ValueError("Price limits contain no multiple of 500 KZT")
+        return self
 
 
 class PriceAnalysisRequest(BaseModel):
     """Request schema for price analysis."""
 
-    query: str = Field(..., description="Free-form query in Russian (can include slang)")
-    condition: Optional[str] = Field("GOOD", description="Part condition: GOOD, DEFECT, EXCELLENT, UNKNOWN")
-    completeness: Optional[str] = Field("STANDARD", description="Part completeness: BARE, COMPLETE, STANDARD, UNKNOWN")
-    manager_overrides: Optional[Dict[str, Any]] = Field(
-        None,
-        description="Manager adjustments: {markup_percent, min_price_kzt, max_price_kzt}"
+    query: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+    condition: Literal["GOOD", "DEFECT", "EXCELLENT", "UNKNOWN"] = "GOOD"
+    completeness: Literal["BARE", "COMPLETE", "STANDARD", "UNKNOWN"] | None = None
+    manager_overrides: Optional[ManagerOverrides] = Field(
+        None, description="Manager adjustments: {markup_percent, min_price_kzt, max_price_kzt}"
     )
 
 

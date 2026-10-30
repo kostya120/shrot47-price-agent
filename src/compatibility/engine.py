@@ -6,6 +6,7 @@ from enum import Enum
 
 class CompatibilityLevel(Enum):
     """Compatibility level enumeration."""
+
     EXACT = "EXACT"
     HIGH = "HIGH"
     MEDIUM = "MEDIUM"
@@ -27,22 +28,22 @@ class CompatibilityEngine:
                 "required_clarifications": [
                     "Укажите код двигателя (AAM/AEH/AAZ для бензин, AHB/AHH/AHZ для TDI)",
                     "Укажите вылет шкива (высокий или низкий)",
-                    "Известен ли производитель насоса (ZF или Kayaba)?"
+                    "Известен ли производитель насоса (ZF или Kayaba)?",
                 ],
                 "variants": [
                     {
                         "variant": "Passat B4 1.8/2.0 бензин, высокий вылет, ZF",
                         "engine_codes": ["AAM", "AEH"],
                         "pulley_offset": "HIGH",
-                        "manufacturer": "ZF"
+                        "manufacturer": "ZF",
                     },
                     {
                         "variant": "Passat B4 1.9 TDI, низкий вылет, Kayaba",
                         "engine_codes": ["AHB", "AHH", "AHZ"],
                         "pulley_offset": "LOW",
-                        "manufacturer": "Kayaba"
-                    }
-                ]
+                        "manufacturer": "Kayaba",
+                    },
+                ],
             }
         }
 
@@ -59,156 +60,35 @@ class CompatibilityEngine:
         Returns:
             Tuple of (compatibility_level, compatibility_score)
         """
-        score = 0.0
-
-        # Check for REJECT conditions first
-        if self._is_incompatible(query_vehicle, query_part, obs_vehicle, obs_part):
+        # Missing attributes cannot establish compatibility. Part identity is mandatory.
+        for field in ("make", "model", "generation"):
+            wanted = query_vehicle.get(field)
+            actual = obs_vehicle.get(field)
+            if not wanted or not actual:
+                return CompatibilityLevel.LOW, 0.2
+            if str(wanted).casefold() != str(actual).casefold():
+                return CompatibilityLevel.REJECT, 0.0
+        if not query_part.get("canonical_name") or not obs_part.get("canonical_name"):
+            return CompatibilityLevel.LOW, 0.2
+        if query_part["canonical_name"].casefold() != obs_part["canonical_name"].casefold():
             return CompatibilityLevel.REJECT, 0.0
+        for query_attrs, obs_attrs, fields in (
+            (query_vehicle, obs_vehicle, ("engine_code",)),
+            (query_part, obs_part, ("side", "position", "completeness")),
+        ):
+            for field in fields:
+                wanted = query_attrs.get(field)
+                actual = obs_attrs.get(field)
+                if field == "completeness":
+                    wanted = "STANDARD" if not wanted or wanted == "UNKNOWN" else wanted
+                    actual = "STANDARD" if not actual or actual == "UNKNOWN" else actual
+                if wanted and wanted != "UNKNOWN":
+                    if not actual or actual == "UNKNOWN":
+                        return CompatibilityLevel.LOW, 0.2
+                    if str(wanted).casefold() != str(actual).casefold():
+                        return CompatibilityLevel.REJECT, 0.0
 
-        # Check for EXACT match
-        if self._is_exact_match(query_vehicle, query_part, obs_vehicle, obs_part):
-            return CompatibilityLevel.EXACT, 1.0
-
-        # Check for HIGH match
-        if self._is_high_match(query_vehicle, query_part, obs_vehicle, obs_part):
-            return CompatibilityLevel.HIGH, 0.85
-
-        # Check for MEDIUM match
-        if self._is_medium_match(query_vehicle, query_part, obs_vehicle, obs_part):
-            return CompatibilityLevel.MEDIUM, 0.5
-
-        # Default to LOW
-        return CompatibilityLevel.LOW, 0.2
-
-    def _is_incompatible(
-        self,
-        query_vehicle: Dict[str, Any],
-        query_part: Dict[str, Any],
-        obs_vehicle: Dict[str, Any],
-        obs_part: Dict[str, Any],
-    ) -> bool:
-        """Check if observation is incompatible with query."""
-        # Different make
-        if query_vehicle.get("make") and obs_vehicle.get("make"):
-            if query_vehicle["make"] != obs_vehicle["make"]:
-                return True
-
-        # Different model
-        if query_vehicle.get("model") and obs_vehicle.get("model"):
-            if query_vehicle["model"] != obs_vehicle["model"]:
-                return True
-
-        # Wrong side
-        if query_part.get("side") and obs_part.get("side"):
-            if query_part["side"] != obs_part["side"]:
-                return True
-
-        # Wrong position
-        if query_part.get("position") and obs_part.get("position"):
-            if query_part["position"] != obs_part["position"]:
-                return True
-
-        return False
-
-    def _is_exact_match(
-        self,
-        query_vehicle: Dict[str, Any],
-        query_part: Dict[str, Any],
-        obs_vehicle: Dict[str, Any],
-        obs_part: Dict[str, Any],
-    ) -> bool:
-        """Check for EXACT compatibility."""
-        # OEM match
-        if query_part.get("oem_number") and obs_part.get("oem_number"):
-            if query_part["oem_number"] == obs_part["oem_number"]:
-                return True
-
-        # Full attribute match
-        required_fields = ["make", "model", "generation"]
-        for field in required_fields:
-            if query_vehicle.get(field) and obs_vehicle.get(field):
-                if query_vehicle[field] != obs_vehicle[field]:
-                    return False
-
-        # Engine code match
-        if query_vehicle.get("engine_code") and obs_vehicle.get("engine_code"):
-            if query_vehicle["engine_code"] != obs_vehicle["engine_code"]:
-                return False
-
-        # Side and position match
-        if query_part.get("side") and obs_part.get("side"):
-            if query_part["side"] != obs_part["side"]:
-                return False
-
-        if query_part.get("position") and obs_part.get("position"):
-            if query_part["position"] != obs_part["position"]:
-                return False
-
-        # Completeness match
-        if query_part.get("completeness") and obs_part.get("completeness"):
-            if query_part["completeness"] != obs_part["completeness"]:
-                return False
-
-        return True
-
-    def _is_high_match(
-        self,
-        query_vehicle: Dict[str, Any],
-        query_part: Dict[str, Any],
-        obs_vehicle: Dict[str, Any],
-        obs_part: Dict[str, Any],
-    ) -> bool:
-        """Check for HIGH compatibility."""
-        # Make + model + generation match
-        if query_vehicle.get("make") and obs_vehicle.get("make"):
-            if query_vehicle["make"] != obs_vehicle["make"]:
-                return False
-
-        if query_vehicle.get("model") and obs_vehicle.get("model"):
-            if query_vehicle["model"] != obs_vehicle["model"]:
-                return False
-
-        if query_vehicle.get("generation") and obs_vehicle.get("generation"):
-            if query_vehicle["generation"] != obs_vehicle["generation"]:
-                return False
-
-        # Engine family match (if specified)
-        if query_vehicle.get("engine_family") and obs_vehicle.get("engine_family"):
-            if query_vehicle["engine_family"] != obs_vehicle["engine_family"]:
-                return False
-
-        # Completeness match
-        if query_part.get("completeness") and obs_part.get("completeness"):
-            if query_part["completeness"] != obs_part["completeness"]:
-                return False
-
-        return True
-
-    def _is_medium_match(
-        self,
-        query_vehicle: Dict[str, Any],
-        query_part: Dict[str, Any],
-        obs_vehicle: Dict[str, Any],
-        obs_part: Dict[str, Any],
-    ) -> bool:
-        """Check for MEDIUM compatibility (platform-shared parts)."""
-        # Platform sharing examples:
-        # VW Passat B5 + Audi A4 B5 (same platform)
-        # Toyota Camry + Lexus ES (related)
-
-        # Same make + same engine code (platform sharing)
-        if query_vehicle.get("make") and obs_vehicle.get("make"):
-            if query_vehicle["make"] == obs_vehicle["make"]:
-                if query_vehicle.get("engine_code") and obs_vehicle.get("engine_code"):
-                    if query_vehicle["engine_code"] == obs_vehicle["engine_code"]:
-                        return True
-
-        # Same engine volume without specific code
-        if query_vehicle.get("engine_volume") and obs_vehicle.get("engine_volume"):
-            if query_vehicle["engine_volume"] == obs_vehicle["engine_volume"]:
-                return True
-
-        return False
+        return CompatibilityLevel.HIGH, 0.85
 
     def check_ambiguity(
         self,
@@ -242,9 +122,11 @@ class CompatibilityEngine:
                 rule = self.ambiguity_rules["passat_b4_pump"]
                 # Compatibility rules have no verified market evidence.
                 # Preserve variant descriptions, but never fabricate a price corridor.
-                return True, rule["required_clarifications"], [
-                    variant.copy() for variant in rule["variants"]
-                ]
+                return (
+                    True,
+                    rule["required_clarifications"],
+                    [variant.copy() for variant in rule["variants"]],
+                )
 
         # Check for other ambiguous cases
         if (
@@ -255,7 +137,7 @@ class CompatibilityEngine:
         ):
             questions = [
                 "Укажите поколение Passat (B3, B4, B5, B6, B7, B8)",
-                "Укажите код двигателя, если известен"
+                "Укажите код двигателя, если известен",
             ]
             return True, questions, []
 

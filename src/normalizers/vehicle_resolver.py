@@ -10,22 +10,26 @@ class VehicleResolver:
 
     # Common makes in Kazakhstan
     MAKES = [
-        "Volkswagen", "VW",
+        "Volkswagen",
+        "VW",
         "Audi",
         "Toyota",
-        "Mercedes", "Mercedes-Benz",
+        "Mercedes",
+        "Mercedes-Benz",
         "BMW",
         "Subaru",
         "Hyundai",
         "Kia",
-        "Chevrolet", "Chevy",
+        "Chevrolet",
+        "Chevy",
         "Renault",
         "Nissan",
         "Mazda",
         "Ford",
         "Honda",
         "Peugeot",
-        "Citroën", "Citroen",
+        "Citroën",
+        "Citroen",
         "Opel",
         "Skoda",
         "Suzuki",
@@ -38,7 +42,7 @@ class VehicleResolver:
     ]
 
     # Engine code patterns
-    VW_ENGINE_CODES = r"\b(AEB|ADR|AQM|AFN|AHF|ALH|ASV|AWM|AVH|AQP|ARG|ARY|APK|ATK|AQL|AJA|AVB|AXQ|APX|AYM|BFF|BFB|BKY|BSE|BSF|BLY|BMY|BNU|BNA|BWF|BWT|CAXA|CAYB|CAYC|CBFA|CBDB|CCFA|CCZA|CDNC|CDNB)\b"
+    VW_ENGINE_CODES = r"\b(AAM|AEH|AAZ|AHB|AHH|AHZ|AEB|ADR|AQM|AFN|AHF|ALH|ASV|AWM|AVH|AQP|ARG|ARY|APK|ATK|AQL|AJA|AVB|AXQ|APX|AYM|BFF|BFB|BKY|BSE|BSF|BLY|BMY|BNU|BNA|BWF|BWT|CAXA|CAYB|CAYC|CBFA|CBDB|CCFA|CCZA|CDNC|CDNB)\b"
     TOYOTA_ENGINE_CODES = r"\b(1ZZ-FE|2ZZ-GE|4A-FE|4A-GE|5A-FE|7A-FE|1AZ-FE|2AZ-FE|1MZ-FE|2MZ-FE|3MZ-FE|1GR-FE|2GR-FE|3GR-FE|4GR-FE|5GR-FE|1VD-FTV|2KD-FTV|1KD-FTV|2AD-FHV|AD-FHV|2AR-FXE|2AR-FE|8AR-FTS|A25A-FXS)\b"
     BMW_ENGINE_CODES = r"\b(M10|M20|M30|M40|M42|M44|M50|M52|M54|M62|M67|N42|N46|N52|N54|N55|N62|N63|N73|N74|B38|B44|B46|B48|B58|S14|S38|S50|S52|S54|S62|S65|S85)\b"
     MERCEDES_ENGINE_CODES = r"\b(M102|M103|M104|M111|M112|M113|M133|M156|M157|M176|M177|M256|M257|M259|OM601|OM602|OM603|OM604|OM605|OM606|OM611|OM612|OM613|OM642|OM646|OM651|OM654)\b"
@@ -47,12 +51,14 @@ class VehicleResolver:
         """Initialize vehicle resolver."""
         pass
 
-    def resolve(self, query: str) -> Tuple[Optional[str], Optional[str], Optional[str], Optional[int], Optional[int]]:
+    def resolve(
+        self, query: str
+    ) -> Tuple[Optional[str], Optional[str], Optional[str], Optional[str], Optional[int]]:
         """
         Resolve vehicle from query.
 
         Returns:
-            Tuple of (make, model, generation, year_from, year_to)
+            Tuple of (make, model, generation, engine_code, year)
         """
         # Extract make
         make = self._extract_make(query)
@@ -102,6 +108,10 @@ class VehicleResolver:
             "a6": "Audi",
             "a8": "Audi",
             "a3": "Audi",
+            "а4": "Audi",
+            "а6": "Audi",
+            "а8": "Audi",
+            "а3": "Audi",
             "camry": "Toyota",
             "corolla": "Toyota",
             "rav4": "Toyota",
@@ -152,11 +162,6 @@ class VehicleResolver:
             "6": "Mazda",
         }
 
-        # Check model-to-make mapping first (sorted by length to prioritize longer names)
-        for model in sorted(model_to_make.keys(), key=len, reverse=True):
-            if model in text_lower:
-                return model_to_make[model]
-
         # Cyrillic to Latin mapping for common makes
         cyrillic_to_latin = {
             "фольксваген": "Volkswagen",
@@ -194,10 +199,18 @@ class VehicleResolver:
         # Check Latin makes (with VW alias)
         for make in self.MAKES:
             if make.lower() in text_lower:
-                return make
+                return "Volkswagen" if make == "VW" else make
 
         # Special case: VW -> Volkswagen
         if "vw" in text_lower or "v.w." in text_lower:
+            return "Volkswagen"
+
+        # Infer the make from an explicit model before using generation slang.
+        for model in sorted(model_to_make.keys(), key=len, reverse=True):
+            if re.search(r"(?<!\w)" + re.escape(model) + r"(?!\w)", text_lower):
+                return model_to_make[model]
+
+        if re.search(r"\bб[4-7]\b", text_lower):
             return "Volkswagen"
 
         # Try fuzzy matching with lower threshold
@@ -214,17 +227,72 @@ class VehicleResolver:
 
     def _extract_model(self, text: str, make: str) -> Optional[str]:
         """Extract vehicle model from text."""
+        text_lower = text.lower()
+
+        # Audi: "а6 с5" → A6
+        if make == "Audi" and re.search(r"\bа[346]\s*с[45]\b", text_lower):
+            match = re.search(r"\bа([346])", text_lower)
+            if match:
+                return f"A{match.group(1)}"
+
         # Common models per make
         model_patterns = {
-            "Volkswagen": ["Passat", "Golf", "Jetta", "Polo", "Tiguan", "Touareg", "Transporter", "Caddy"],
+            "Volkswagen": [
+                "Passat",
+                "Golf",
+                "Jetta",
+                "Polo",
+                "Tiguan",
+                "Touareg",
+                "Transporter",
+                "Caddy",
+            ],
             "VW": ["Passat", "Golf", "Jetta", "Polo", "Tiguan", "Touareg", "Transporter", "Caddy"],
             "Audi": ["A4", "A6", "A8", "A3", "Q3", "Q5", "Q7", "TT", "R8"],
-            "Toyota": ["Camry", "Corolla", "RAV4", "Land Cruiser", "Hilux", "Prado", "Auris", "Yaris"],
-            "Mercedes": ["A-Class", "C-Class", "E-Class", "S-Class", "G-Class", "GL", "ML", "GLE", "GLC"],
-            "Mercedes-Benz": ["A-Class", "C-Class", "E-Class", "S-Class", "G-Class", "GL", "ML", "GLE", "GLC"],
+            "Toyota": [
+                "Camry",
+                "Corolla",
+                "RAV4",
+                "Land Cruiser",
+                "Hilux",
+                "Prado",
+                "Auris",
+                "Yaris",
+            ],
+            "Mercedes": [
+                "A-Class",
+                "C-Class",
+                "E-Class",
+                "S-Class",
+                "G-Class",
+                "GL",
+                "ML",
+                "GLE",
+                "GLC",
+            ],
+            "Mercedes-Benz": [
+                "A-Class",
+                "C-Class",
+                "E-Class",
+                "S-Class",
+                "G-Class",
+                "GL",
+                "ML",
+                "GLE",
+                "GLC",
+            ],
             "BMW": ["3-Series", "5-Series", "7-Series", "X3", "X5", "X6", "X1", "X2", "X4", "Z4"],
             "Subaru": ["Forester", "Impreza", "Legacy", "Outback", "WRX", "STI", "XV", "Levorg"],
-            "Hyundai": ["Solaris", "Sonata", "Tucson", "Santa Fe", "Elantra", "i30", "ix35", "Creta"],
+            "Hyundai": [
+                "Solaris",
+                "Sonata",
+                "Tucson",
+                "Santa Fe",
+                "Elantra",
+                "i30",
+                "ix35",
+                "Creta",
+            ],
             "Kia": ["Rio", "Cerato", "Sportage", "Sorento", "Ceed", "Optima", "Soul", "Stinger"],
             "Chevrolet": ["Aveo", "Lacetti", "Captiva", "Tahoe", "Cruze", "Malibu", "Cobalt"],
             "Renault": ["Logan", "Duster", "Megane", "Koleos", "Fluence", "Symbol", "Sandero"],
@@ -298,6 +366,10 @@ class VehicleResolver:
             if model.lower() in text_lower:
                 return model
 
+        # Only infer Passat from generation slang when no model was found.
+        if make == "Volkswagen" and re.search(r"\bб[4-7]\b", text_lower):
+            return "Passat"
+
         # Try fuzzy matching
         if models:
             match = process.extractOne(
@@ -313,8 +385,26 @@ class VehicleResolver:
 
     def _extract_generation(self, text: str, model: str) -> Optional[str]:
         """Extract generation from text."""
+        text_lower = text.lower()
+
+        # Cyrillic slang generations (Passat/Audi)
+        # "б4", "б5", "б6", "б7" → B4, B5, B6, B7
+        cyrillic_b_gen = re.search(r"\bб(\d)\b", text_lower)
+        if cyrillic_b_gen:
+            return f"B{cyrillic_b_gen.group(1)}"
+
+        # "с5", "с4" (Cyrillic C) → C5, C4
+        cyrillic_c_gen = re.search(r"\bс(\d)\b", text_lower)
+        if cyrillic_c_gen and model in ["A6", "A4"]:
+            return f"C{cyrillic_c_gen.group(1)}"
+
+        if model == "Camry":
+            match = re.search(r"\b(?:camry|камри)\s+(20|30|40|50|55|70|75)\b", text_lower)
+            if match:
+                return "XV" + match.group(1)
+
         # Check for single-digit generations first (Golf 4, Civic 8, etc.)
-        single_digit_match = re.search(r"\b([1-9])\b", text)
+        single_digit_match = re.search(r"(?<![\w.])([1-9])(?![\w.])", text)
         if single_digit_match and model in ["Golf", "Civic", "Corolla", "Focus", "Astra"]:
             return single_digit_match.group(1)
 
@@ -379,20 +469,6 @@ class VehicleResolver:
         match = re.search(self.MERCEDES_ENGINE_CODES, text, re.IGNORECASE)
         if match:
             return match.group(1).upper()
-
-        # Map engine descriptions to codes for common cases
-        text_lower = text.lower()
-        engine_mapping = {
-            "1.9 tdi": "AHB",  # Default 1.9 TDI code
-            "1.8 t": "AEB",   # Default 1.8T code
-            "1.8t": "AEB",
-            "2.0 tdi": "ALZ", # Default 2.0 TDI code
-            "2.0 fsi": "BAC", # Default 2.0 FSI code
-        }
-
-        for engine_desc, code in engine_mapping.items():
-            if engine_desc in text_lower:
-                return code
 
         return None
 

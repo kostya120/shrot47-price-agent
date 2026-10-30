@@ -1,6 +1,7 @@
 """Part resolver with slang detection and fuzzy matching."""
 
 from typing import Optional, Tuple
+import re
 from rapidfuzz import fuzz, process
 from .slang import resolve_slang, SLANG_DICT
 
@@ -10,7 +11,7 @@ class PartResolver:
 
     def __init__(self):
         """Initialize part resolver."""
-        self.canonical_parts = list(set(SLANG_DICT.values()))  # Unique canonical names
+        self.canonical_parts = sorted(set(SLANG_DICT.values()))
 
     def resolve(
         self,
@@ -34,6 +35,10 @@ class PartResolver:
         if detected_position and not position:
             position = detected_position
 
+        completeness = completeness or self._detect_completeness(query) or "STANDARD"
+        if completeness == "UNKNOWN":
+            completeness = "STANDARD"
+
         # Try slang dictionary with specific combinations first
         # Check for multi-word slang first (e.g., "насос ГУР" before "насос")
         canonical = resolve_slang(query)
@@ -42,15 +47,10 @@ class PartResolver:
 
         # Try individual words in query against slang
         query_lower = query.lower()
-        for slang_term, canonical_name in SLANG_DICT.items():
-            if slang_term.lower() in query_lower:
-                # If we found a match, check if it's more specific than a shorter match
-                if canonical:
-                    # Keep the longer/more specific match
-                    if len(slang_term) > len(canonical):
-                        canonical = canonical_name
-                else:
-                    canonical = canonical_name
+        for slang_term in sorted(SLANG_DICT, key=len, reverse=True):
+            if re.search(r"(?<!\w)" + re.escape(slang_term.lower()) + r"(?!\w)", query_lower):
+                canonical = SLANG_DICT[slang_term]
+                break
 
         if canonical:
             return canonical, side, position, completeness
@@ -65,19 +65,14 @@ class PartResolver:
         if match:
             return match[0], side, position, completeness
 
-        # Detect completeness from query
-        detected_completeness = self._detect_completeness(query)
-        if detected_completeness and not completeness:
-            completeness = detected_completeness
-
         return None, side, position, completeness
 
     def _detect_side(self, text: str) -> Optional[str]:
         """Detect side from text."""
         text_lower = text.lower()
-        if any(word in text_lower for word in ["левая", "лев", " л"]):
+        if re.search(r"\b(?:лев(?:ая|ый|ое|ую|ого)?|л)\b", text_lower):
             return "LEFT"
-        if any(word in text_lower for word in ["правая", "прав", " п"]):
+        if re.search(r"\b(?:прав(?:ая|ый|ое|ую|ого)?|п)\b", text_lower):
             return "RIGHT"
         if any(word in text_lower for word in ["центральная", "центр"]):
             return "CENTER"
@@ -99,7 +94,9 @@ class PartResolver:
     def _detect_completeness(self, text: str) -> Optional[str]:
         """Detect completeness from text."""
         text_lower = text.lower()
-        if any(word in text_lower for word in ["голый", "столб", "без навесного", "головка отдельно"]):
+        if any(
+            word in text_lower for word in ["голый", "столб", "без навесного", "головка отдельно"]
+        ):
             return "BARE"
         if any(word in text_lower for word in ["в сборе", "с навесным", "комплект", "с навесными"]):
             return "COMPLETE"

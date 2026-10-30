@@ -9,7 +9,7 @@ Automated price estimation system for auto parts at the salvage yard «Шрот 
 - **Mathematical pricing**: IQR outlier filtering, time-decay weighted median, confidence scoring
 - **Compatibility detection**: Special rules for ambiguous parts (e.g., VW Passat B4 power steering pump variants)
 - **Evidence-first**: Every price observation has verifiable source tracking
-- **Autonomous operation**: Works with SQLite and local fixtures — no external API keys required
+- **Autonomous operation**: Reads verified CSV observations and existing SQLite history without API keys. Synthetic fixtures require explicit `DEMO_MODE=true`.
 
 ## Quick Start
 
@@ -25,8 +25,9 @@ pip install -e ".[dev]"
 # Copy environment configuration
 cp .env.example .env
 
-# (Optional) Configure DATABASE_URL for PostgreSQL/Supabase
-# Default: sqlite+aiosqlite:///./shrot47.db
+# Create the history tables (does not add sales or market data)
+python scripts/init_db.py
+# Default database: shrot47.db in the project directory
 ```
 
 ### Running Tests
@@ -35,12 +36,16 @@ cp .env.example .env
 # Run all tests
 pytest -v
 
-# Run specific test file
-pytest tests/test_normalizers.py -v
+# HTTP, SQLite and pricing regression tests
+pytest tests/test_audit_regressions.py -v
 
 # Run golden test suite
 pytest tests/test_golden_25_cases.py -v
 ```
+
+The complete suite also requires Node.js 22+ to execute the UI security regression test.
+See [pricing validation and operating rules](docs/AUDIT_FIXES.md) for evidence requirements,
+API validation, data loading, demo mode and history availability.
 
 ### Starting the Server
 

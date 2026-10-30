@@ -1,9 +1,11 @@
 """FastAPI main application."""
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI
+from sqlalchemy.ext.asyncio import AsyncSession
+from ..core.database import AsyncSessionLocal
+from ..core.config import get_settings
+from .analysis import analyze
 from fastapi.responses import HTMLResponse
-from datetime import datetime
-from typing import Dict, Any
 
 from ..schemas.price import PriceAnalysisRequest, PriceAnalysisResponse
 from ..schemas.health import HealthResponse
@@ -13,8 +15,6 @@ from ..compatibility.engine import CompatibilityEngine
 from ..collectors.fixture_collector import LocalFixtureCollector
 from ..collectors.csv_importer import CsvImporter
 from ..pricing.calculator import PricingCalculator
-from ..quality.gate import DataQualityGate, VerificationStatus
-
 
 app = FastAPI(
     title="Price Agent API",
@@ -30,11 +30,11 @@ compatibility_engine = CompatibilityEngine()
 fixture_collector = LocalFixtureCollector()
 csv_importer = CsvImporter()
 pricing_calculator = PricingCalculator()
-quality_gate = DataQualityGate()
+settings = get_settings()
 
 # Try to load real data from CSV
 try:
-    real_data = csv_importer.import_from_file("data/real_market_data.csv")
+    real_data = csv_importer.import_from_file(settings.market_csv_path)
     print(f"Loaded {len(real_data)} real market observations from CSV")
 except FileNotFoundError:
     real_data = []
@@ -51,271 +51,29 @@ async def health_check():
     )
 
 
+async def history_session():
+    async with AsyncSessionLocal() as session:
+        yield session
+
+
 @app.post("/api/v1/price/analyze", response_model=PriceAnalysisResponse)
-async def analyze_price(request: PriceAnalysisRequest):
-    """
-    Analyze price for a vehicle part.
-
-    This endpoint:
-    1. Normalizes the query to extract vehicle and part information
-    2. Checks for ambiguous variants (e.g., Passat B4 power steering pump)
-    3. Collects external market data
-    4. Collects internal sales history
-    5. Calculates recommended prices using IQR filtering and time-decay weighting
-    6. Returns confidence score and evidence
-    """
-    query = request.query
-    condition = request.condition
-    completeness = request.completeness
-    manager_overrides = request.manager_overrides
-
-    # Step 1: Normalize query
-    make, model, generation, engine_code, year = vehicle_resolver.resolve(query)
-    canonical_part, side, position, detected_completeness = part_resolver.resolve(
-        query, completeness=completeness
-    )
-
-    # Update completeness if detected
-    if detected_completeness and not completeness:
-        completeness = detected_completeness
-
-    # Step 2: Check for ambiguity
-    is_ambiguous, clarifying_questions, variant_splits = compatibility_engine.check_ambiguity(
-        make, model, generation, canonical_part, engine_code
-    )
-
-    if is_ambiguous:
-        # Return ambiguous status with clarifying questions
-        from ..schemas.price import VariantSplit
-        variant_splits_dto = [
-            VariantSplit(
-                variant=v["variant"],
-                quick_sale_price=v.get("quick_sale_price"),
-                recommended_price=v.get("recommended_price"),
-                upper_market_price=v.get("upper_market_price"),
-            )
-            for v in variant_splits
+async def analyze_price(
+    request: PriceAnalysisRequest, session: AsyncSession = Depends(history_session)
+):
+    listings = real_data
+    if settings.demo_mode and not listings:
+        listings = [
+            {**row, "verification_status": "VERIFIED"} for row in fixture_collector.fixtures
         ]
-
-        return PriceAnalysisResponse(
-            status="AMBIGUOUS_PART_VARIANT",
-            normalized_vehicle={
-                "make": make,
-                "model": model,
-                "generation": generation,
-                "engine_code": engine_code,
-                "year_from": year,
-                "year_to": None,
-            },
-            normalized_part={
-                "canonical_name": canonical_part,
-                "category": None,
-                "side": side,
-                "position": position,
-                "completeness": completeness,
-            },
-            external_market={
-                "count": 0,
-                "outliers_removed": 0,
-                "min_kzt": None,
-                "q1_kzt": None,
-                "median_kzt": None,
-                "q3_kzt": None,
-                "max_kzt": None,
-                "iqr_kzt": None,
-            },
-            shrot47_history={
-                "verified_sales_count": 0,
-                "asking_count": 0,
-                "last_sale_kzt": None,
-                "weighted_median_kzt": None,
-            },
-            shrot47_recommendation={
-                "quick_sale_price": None,
-                "recommended_price": None,
-                "upper_market_price": None,
-                "confidence_score": None,
-                "confidence_level": None,
-                "reasoning_factors": [],
-            },
-            clarifying_questions=clarifying_questions,
-            variant_splits=variant_splits_dto,
-            evidence_items=[],
-        )
-
-    # Only explicitly verified observations can support customer-visible prices.
-    # Empty/missing CSV data must not enable synthetic fixture fallback.
-    observations = []
-    for obs in real_data:
-        vehicle = obs.get("vehicle", {})
-        if obs.get("verification_status") != "VERIFIED":
-            continue
-        if not make or not model or not canonical_part:
-            continue
-        if any(
-            not vehicle.get(field) or value.casefold() != vehicle[field].casefold()
-            for field, value in (("make", make), ("model", model))
-        ):
-            continue
-        if generation and generation.casefold() != (vehicle.get("generation") or "").casefold():
-            continue
-        if engine_code and engine_code.casefold() != (vehicle.get("engine_code") or "").casefold():
-            continue
-        if canonical_part.casefold() != (obs.get("part_canonical_name") or "").casefold():
-            continue
-        observations.append(obs)
-
-    # Convert to observation format
-    external_observations = []
-    for obs in observations:
-        obs_data = obs
-        external_obs = {
-            "price_kzt": obs_data.get("price_kzt", 0),
-            "observed_at": obs_data.get("posted_at", datetime.utcnow().isoformat()),
-            "observation_type": "MARKET_LISTING",
-            "source_type": "EXTERNAL",
-            "vehicle_id": None,
-            "part_id": None,
-            "compatibility_level": "HIGH",
-            "compatibility_score": 0.85,
-            "condition": obs_data.get("part_info", {}).get("condition", "GOOD"),
-            "completeness": obs_data.get("part_info", {}).get("completeness", "STANDARD"),
-            "location": obs_data.get("seller_city"),
-            "evidence_json": {
-                "source": obs_data.get("source"),
-                "url": obs_data.get("url"),
-                "listing_snapshot_id": obs_data.get("listing_id"),
-                "evidence_quotes": [obs_data.get("title", "")],
-                "timestamp": obs_data.get("posted_at"),
-            },
-            "verification_status": "VERIFIED",
-        }
-        external_observations.append(external_obs)
-
-    # Step 4: Internal sales history (empty for now - would come from database)
-    internal_observations = []
-
-    # Step 5: Calculate prices
-    pricing_result = pricing_calculator.calculate_prices(
-        external_observations=external_observations,
-        internal_observations=internal_observations,
-        condition=condition,
-        completeness=completeness,
-        manager_overrides=manager_overrides,
-    )
-
-    # Check for insufficient data
-    if pricing_result["recommended_price_kzt"] == 0:
-        return PriceAnalysisResponse(
-            status="INSUFFICIENT_DATA",
-            normalized_vehicle={
-                "make": make,
-                "model": model,
-                "generation": generation,
-                "engine_code": engine_code,
-                "year_from": year,
-                "year_to": None,
-            },
-            normalized_part={
-                "canonical_name": canonical_part,
-                "category": None,
-                "side": side,
-                "position": position,
-                "completeness": completeness,
-            },
-            external_market={
-                "count": pricing_result["external_count"],
-                "outliers_removed": pricing_result["external_outliers_removed"],
-                "min_kzt": pricing_result["external_min_kzt"],
-                "q1_kzt": pricing_result["external_q1_kzt"],
-                "median_kzt": pricing_result["external_median_kzt"],
-                "q3_kzt": pricing_result["external_q3_kzt"],
-                "max_kzt": pricing_result["external_max_kzt"],
-                "iqr_kzt": pricing_result["external_iqr_kzt"],
-            },
-            shrot47_history={
-                "verified_sales_count": pricing_result["internal_verified_count"],
-                "asking_count": 0,
-                "last_sale_kzt": pricing_result["internal_last_sale_kzt"],
-                "weighted_median_kzt": pricing_result["internal_weighted_median_kzt"],
-            },
-            shrot47_recommendation={
-                "quick_sale_price": None,
-                "recommended_price": None,
-                "upper_market_price": None,
-                "confidence_score": None,
-                "confidence_level": None,
-                "reasoning_factors": ["Недостаточно данных для расчета"],
-            },
-            clarifying_questions=[],
-            variant_splits=[],
-            evidence_items=[],
-        )
-
-    # Step 6: Build response
-    reasoning_factors = []
-    if pricing_result["external_count"] > 0:
-        reasoning_factors.append(f"Анализ {pricing_result['external_count']} объявлений с рынка РК")
-    if pricing_result["internal_verified_count"] > 0:
-        reasoning_factors.append(f"Учтено {pricing_result['internal_verified_count']} внутренних продаж")
-    if pricing_result["external_outliers_removed"] > 0:
-        reasoning_factors.append(f"Отфильтровано {pricing_result['external_outliers_removed']} выбросов")
-
-    # Build evidence items
-    evidence_items = []
-    for obs in external_observations[:5]:  # Limit to top 5
-        evidence = obs.get("evidence_json", {})
-        evidence_items.append({
-            "source": evidence.get("source", ""),
-            "url": evidence.get("url"),
-            "quote": evidence.get("evidence_quotes", [""])[0] if evidence.get("evidence_quotes") else "",
-            "timestamp": evidence.get("timestamp"),
-        })
-
-    return PriceAnalysisResponse(
-        status="OK",
-        normalized_vehicle={
-            "make": make,
-            "model": model,
-            "generation": generation,
-            "engine_code": engine_code,
-            "year_from": year,
-            "year_to": None,
-        },
-        normalized_part={
-            "canonical_name": canonical_part,
-            "category": None,
-            "side": side,
-            "position": position,
-            "completeness": completeness,
-        },
-        external_market={
-            "count": pricing_result["external_count"],
-            "outliers_removed": pricing_result["external_outliers_removed"],
-            "min_kzt": pricing_result["external_min_kzt"],
-            "q1_kzt": pricing_result["external_q1_kzt"],
-            "median_kzt": pricing_result["external_median_kzt"],
-            "q3_kzt": pricing_result["external_q3_kzt"],
-            "max_kzt": pricing_result["external_max_kzt"],
-            "iqr_kzt": pricing_result["external_iqr_kzt"],
-        },
-        shrot47_history={
-            "verified_sales_count": pricing_result["internal_verified_count"],
-            "asking_count": 0,
-            "last_sale_kzt": pricing_result["internal_last_sale_kzt"],
-            "weighted_median_kzt": pricing_result["internal_weighted_median_kzt"],
-        },
-        shrot47_recommendation={
-            "quick_sale_price": pricing_result["quick_sale_price_kzt"],
-            "recommended_price": pricing_result["recommended_price_kzt"],
-            "upper_market_price": pricing_result["upper_market_price_kzt"],
-            "confidence_score": pricing_result["confidence_score"],
-            "confidence_level": pricing_result["confidence_level"],
-            "reasoning_factors": reasoning_factors,
-        },
-        clarifying_questions=[],
-        variant_splits=[],
-        evidence_items=evidence_items,
+    return await analyze(
+        request,
+        session,
+        vehicle_resolver=vehicle_resolver,
+        part_resolver=part_resolver,
+        compatibility_engine=compatibility_engine,
+        pricing_calculator=pricing_calculator,
+        listings=listings,
+        demo_mode=settings.demo_mode,
     )
 
 
@@ -362,6 +120,7 @@ async def web_ui():
                     <div>
                         <label class="block text-sm font-medium text-gray-700 mb-1">Комплектность</label>
                         <select id="completeness" name="completeness" class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                            <option value="">Из запроса</option>
                             <option value="STANDARD">Стандарт</option>
                             <option value="BARE">Голый столб</option>
                             <option value="COMPLETE">В сборе</option>
@@ -470,7 +229,7 @@ async def web_ui():
             const requestBody = {
                 query,
                 condition,
-                completeness,
+                completeness: completeness || null,
                 manager_overrides: markup > 0 ? { markup_percent: markup } : null
             };
 
@@ -482,6 +241,9 @@ async def web_ui():
                 });
 
                 const data = await response.json();
+                if (!response.ok) {
+                    throw new Error(typeof data.detail === 'string' ? data.detail : 'Проверьте параметры запроса');
+                }
 
                 document.getElementById('results').classList.remove('hidden');
 
@@ -508,15 +270,29 @@ async def web_ui():
 
                 // Update evidence
                 const evidenceList = document.getElementById('evidenceList');
-                evidenceList.innerHTML = '';
+                evidenceList.replaceChildren();
                 data.evidence_items.forEach(item => {
                     const div = document.createElement('div');
                     div.className = 'p-3 bg-gray-50 rounded text-sm';
-                    div.innerHTML = `
-                        <div class="font-medium">${item.source}</div>
-                        <div class="text-gray-600">${item.quote}</div>
-                        ${item.url ? `<a href="${item.url}" target="_blank" class="text-blue-600 hover:underline">${item.url}</a>` : ''}
-                    `;
+                    const source = document.createElement('div');
+                    source.className = 'font-medium';
+                    source.textContent = item.source;
+                    const quote = document.createElement('div');
+                    quote.className = 'text-gray-600';
+                    quote.textContent = item.quote;
+                    div.append(source, quote);
+                    try {
+                        const url = new URL(item.url);
+                        if (['http:', 'https:'].includes(url.protocol)) {
+                            const link = document.createElement('a');
+                            link.href = url.href;
+                            link.target = '_blank';
+                            link.rel = 'noopener noreferrer';
+                            link.textContent = item.url;
+                            link.className = 'text-blue-600 hover:underline';
+                            div.appendChild(link);
+                        }
+                    } catch (_) { /* Missing or invalid links are omitted. */ }
                     evidenceList.appendChild(div);
                 });
 
@@ -532,7 +308,7 @@ async def web_ui():
 
             } catch (error) {
                 console.error('Error:', error);
-                alert('Ошибка при расчете цены');
+                alert(error.message || 'Ошибка при расчете цены');
             }
         });
     </script>

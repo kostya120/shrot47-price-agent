@@ -1,8 +1,9 @@
 """Time-decay weighted median calculation."""
 
 from typing import List, Dict, Any
-from datetime import datetime, timedelta
+from datetime import datetime
 import math
+from ..core.dates import as_utc
 
 
 class TimeDecayWeighter:
@@ -22,9 +23,7 @@ class TimeDecayWeighter:
     }
 
     def calculate_weighted_median(
-        self,
-        observations: List[Dict[str, Any]],
-        analysis_date: datetime
+        self, observations: List[Dict[str, Any]], analysis_date: datetime
     ) -> float:
         """
         Calculate time-decay weighted median.
@@ -38,6 +37,7 @@ class TimeDecayWeighter:
         """
         if not observations:
             return 0.0
+        analysis_date = as_utc(analysis_date)
 
         # Calculate weights for each observation
         weighted_prices = []
@@ -50,12 +50,14 @@ class TimeDecayWeighter:
                 continue
 
             # Calculate age in days
-            if isinstance(observed_at, str):
-                observed_at = datetime.fromisoformat(observed_at)
+            try:
+                observed_at = as_utc(observed_at)
+            except (ValueError, TypeError):
+                continue
 
             age_days = (analysis_date - observed_at).days
             if age_days < 0:
-                age_days = 0  # Future observations
+                continue
 
             # Get price type weight
             type_weight = self.PRICE_TYPE_WEIGHTS.get(obs_type, 0.35)
@@ -89,9 +91,7 @@ class TimeDecayWeighter:
         return float(weighted_prices[-1][0])
 
     def calculate_total_weight(
-        self,
-        observations: List[Dict[str, Any]],
-        analysis_date: datetime
+        self, observations: List[Dict[str, Any]], analysis_date: datetime
     ) -> float:
         """
         Calculate total weight of all observations.
@@ -99,17 +99,22 @@ class TimeDecayWeighter:
         Used for adaptive internal data confidence calculation.
         """
         total_weight = 0.0
+        analysis_date = as_utc(analysis_date)
 
         for obs in observations:
+            if obs.get("price_kzt", 0) <= 0:
+                continue
             observed_at = obs.get("observed_at")
             obs_type = obs.get("observation_type", "ASKING_PRICE")
 
-            if isinstance(observed_at, str):
-                observed_at = datetime.fromisoformat(observed_at)
+            try:
+                observed_at = as_utc(observed_at)
+            except (ValueError, TypeError):
+                continue
 
             age_days = (analysis_date - observed_at).days
             if age_days < 0:
-                age_days = 0
+                continue
 
             type_weight = self.PRICE_TYPE_WEIGHTS.get(obs_type, 0.35)
             decay_factor = math.exp(-self.DECAY_CONSTANT * age_days)
