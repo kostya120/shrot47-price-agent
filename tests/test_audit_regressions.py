@@ -101,6 +101,17 @@ async def test_matching_data_and_repeated_requests(monkeypatch):
         assert len(body["evidence_items"]) == 2
 
 
+@pytest.mark.parametrize("query", ["Audi A6 C5 блок ABS", "Audi A6 C5 гидроблок АБС Bosch 5.7", "Passat B4 AAM насос ГУР"])
+async def test_sc47_variant_rules_fail_closed(monkeypatch, query):
+    monkeypatch.setattr(main, "real_data", [listing(), listing(2)])
+    response = await post({"query": query})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "AMBIGUOUS_PART_VARIANT"
+    assert body["shrot47_recommendation"]["recommended_price"] is None
+    assert body["clarifying_questions"]
+
+
 @pytest.mark.parametrize(
     "updates",
     [
@@ -346,6 +357,8 @@ async def test_outlier_is_not_returned_as_evidence(monkeypatch):
 
 
 def test_csv_and_database_defaults_are_independent_of_cwd(monkeypatch, tmp_path):
+    from pathlib import Path
+    from sqlalchemy.engine import make_url
     from src.core.config import Settings
     from src.collectors.csv_importer import CsvImporter
 
@@ -354,7 +367,10 @@ def test_csv_and_database_defaults_are_independent_of_cwd(monkeypatch, tmp_path)
     assert settings.market_csv_path.is_absolute()
     assert settings.market_csv_path.exists()
     assert CsvImporter().import_from_file(settings.market_csv_path)
-    assert settings.database_url.startswith("sqlite+aiosqlite:////")
+    database_url = make_url(settings.database_url)
+    assert database_url.drivername == "sqlite+aiosqlite"
+    assert Path(database_url.database).is_absolute()
+    assert Path(database_url.database).resolve() == (settings.market_csv_path.parent.parent / "shrot47.db").resolve()
 
 
 def test_calculator_does_not_mutate_and_rejects_bad_dates():

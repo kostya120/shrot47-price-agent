@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..core.database import AsyncSessionLocal
 from ..core.config import get_settings
 from .analysis import analyze
+from .legacy import create_legacy_router
 from fastapi.responses import HTMLResponse
 
 from ..schemas.price import PriceAnalysisRequest, PriceAnalysisResponse
@@ -77,6 +78,9 @@ async def analyze_price(
     )
 
 
+app.include_router(create_legacy_router(analyze_price, history_session, vehicle_resolver, part_resolver))
+
+
 @app.get("/", response_class=HTMLResponse)
 async def web_ui():
     """Manager web UI."""
@@ -92,6 +96,11 @@ async def web_ui():
 <body class="bg-gray-100 min-h-screen">
     <div class="container mx-auto px-4 py-8">
         <h1 class="text-3xl font-bold text-gray-800 mb-6">Price Agent — Шрот 47</h1>
+        <div class="bg-amber-50 border border-amber-300 rounded-lg p-4 mb-6" role="status">
+            <strong>Тестовый контур Vercel · GitHub v0.1.0</strong>
+            <p class="text-sm mt-1">Реальные цены, история продаж и внешние источники не подключены. Сервис price.schrot47.asia v1.2.0 не заменён. Оценки без достаточных доказательств не выдаются.</p>
+            <a class="text-blue-600 underline text-sm" href="/preview/status">Статус тестового контура</a>
+        </div>
 
         <div class="bg-white rounded-lg shadow-md p-6 mb-6">
             <h2 class="text-xl font-semibold mb-4">Оценка цены запчасти</h2>

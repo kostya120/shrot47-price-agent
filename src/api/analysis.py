@@ -2,6 +2,7 @@
 
 from fastapi import HTTPException
 from sqlalchemy.exc import SQLAlchemyError
+import re
 
 from ..collectors.history import collect_history
 from ..quality.pipeline import eligible_observations, from_listing
@@ -43,6 +44,22 @@ async def analyze(
         shrot47_history={},
         shrot47_recommendation={},
     )
+    # Sc47 v1.2 variant protection. Until the evidence model stores and
+    # validates ABS hardware/OEM or pump pulley type, do not mix those parts.
+    if make == "Audi" and model == "A6" and generation == "C5" and re.search(
+        r"\b(?:abs|абс)\b", request.query, re.IGNORECASE
+    ) and re.search(r"\b(?:блок|насос|модуль|гидроблок)\w*\b", request.query, re.IGNORECASE):
+        response.update(status="AMBIGUOUS_PART_VARIANT", clarifying_questions=[
+            "Уточните номер OEM и поколение блока ABS (Bosch 5.3 или 5.7).",
+            "Цена возможна только после подтверждения совпадения варианта в источниках.",
+        ])
+        return PriceAnalysisResponse(**response)
+    if make == "Volkswagen" and model == "Passat" and generation == "B4" and canonical_part == "Насос гидроусилителя руля" and engine_code:
+        response.update(status="AMBIGUOUS_PART_VARIANT", clarifying_questions=[
+            "Уточните OEM, производителя насоса и тип шкива.",
+            "Код двигателя сам по себе не подтверждает совместимость насоса.",
+        ])
+        return PriceAnalysisResponse(**response)
     ambiguous, questions, variants = compatibility_engine.check_ambiguity(
         make, model, generation, canonical_part, engine_code
     )

@@ -11,7 +11,7 @@ from src.compatibility.engine import CompatibilityEngine
 @pytest.fixture
 def client(monkeypatch):
     monkeypatch.setattr(
-        main.vehicle_resolver, "resolve", lambda query: ("Volkswagen", "Passat", "B4", "AHB", None)
+        main.vehicle_resolver, "resolve", lambda query: ("Volkswagen", "Passat", "B5", "AHB", None)
     )
     monkeypatch.setattr(
         main.part_resolver,
@@ -33,7 +33,7 @@ def observation(price=30000, verified=True):
         "vehicle": {
             "make": "Volkswagen",
             "model": "Passat",
-            "generation": "B4",
+            "generation": "B5",
             "engine_code": "AHB",
         },
         "part_canonical_name": "Насос гидроусилителя руля",
