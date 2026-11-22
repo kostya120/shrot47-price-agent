@@ -1,0 +1,131 @@
+"""Fail-closed adapter: Parser v1.0.0 LIVE SearchResult -> unverified Price Agent candidates.
+
+This bridge never performs network requests and never marks a market listing VERIFIED.
+Price Agent must independently review matching, source permission and price evidence.
+"""
+from datetime import datetime
+import re
+from typing import Any, Mapping
+from urllib.parse import urlsplit
+
+ALLOWED_HOSTS = frozenset({"kolesa.kz", "www.kolesa.kz"})
+PHONE = re.compile(r"(?:\+?7|8)[\s().-]*\d[\d\s().-]{8,16}")
+
+
+class ParserContractError(ValueError):
+    """A parser payload cannot be safely consumed by the Price Agent."""
+
+
+def _timestamp(value: Any) -> str:
+    if not isinstance(value, str):
+        raise ParserContractError("Missing observation time")
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ParserContractError("Invalid observation time") from exc
+    if parsed.utcoffset() is None:
+        raise ParserContractError("Observation time must be timezone-aware")
+    return value
+
+
+def _listing_url(value: Any) -> str:
+    if not isinstance(value, str):
+        raise ParserContractError("Missing listing URL")
+    try:
+        parsed = urlsplit(value)
+        valid = (
+            parsed.scheme == "https"
+            and (parsed.hostname or "").lower() in ALLOWED_HOSTS
+            and parsed.username is None and parsed.password is None
+            and parsed.port in (None, 443)
+            and parsed.path not in ("", "/", "/zapchasti/", "/zapchasti")
+        )
+    except ValueError as exc:
+        raise ParserContractError("Invalid listing URL") from exc
+    if not valid:
+        raise ParserContractError("Listing URL is not an approved Kolesa page")
+    return value
+
+
+def _candidate(listing: Mapping[str, Any]) -> dict:
+    if listing.get("source") != "kolesa_kz" or listing.get("is_synthetic") is not False:
+        raise ParserContractError("Synthetic or unknown source cannot enter LIVE import")
+    identifier = listing.get("source_listing_id")
+    if not isinstance(identifier, str) or not identifier.strip():
+        raise ParserContractError("Missing listing ID")
+    url = _listing_url(listing.get("url"))
+    price = listing.get("observed_price")
+    if (listing.get("price_parse_status") != "PARSED" or
+            type(price) is not int or price <= 0 or listing.get("currency") != "KZT"):
+        raise ParserContractError("Only proved positive KZT prices are candidates")
+    evidence = listing.get("evidence")
+    if not isinstance(evidence, list) or not any(
+        isinstance(item, dict)
+        and item.get("field") in {"observed_price", "raw_price_text", "price"}
+        and item.get("location") in {"PRICE_BLOCK", "STRUCTURED_DATA"}
+        and isinstance(item.get("quote"), str) and item["quote"].strip()
+        for item in evidence
+    ):
+        raise ParserContractError("Missing price evidence")
+    title = listing.get("title")
+    if not isinstance(title, str) or not title.strip():
+        raise ParserContractError("Missing listing title")
+    attrs = listing.get("attributes_normalized")
+    if not isinstance(attrs, dict):
+        raise ParserContractError("Missing normalized attribute map")
+    fetched_at = _timestamp(listing.get("fetched_at"))
+
+    # No raw description, phone, seller identity, or unknown vehicle/part guesses.
+    part_name = attrs.get("part_name")
+    vehicle = {k: attrs.get(k) for k in ("make", "model", "generation", "engine_code",
+                                         "year_from", "year_to")}
+    part = {k: attrs.get(k) for k in ("side", "position")}
+    part.update(canonical_name=part_name, condition="UNKNOWN", completeness="UNKNOWN")
+    return {
+        "source": "kolesa_kz",
+        "listing_id": identifier,
+        "url": url,
+        "title": PHONE.sub("[REDACTED_CONTACT]", title).strip()[:500],
+        "price_kzt": price,
+        "currency": "KZT",
+        "posted_at": fetched_at,
+        "vehicle": vehicle,
+        "part_canonical_name": part_name,
+        "part_info": part,
+        "verification_status": "PROBABLE",
+        "parser_snapshot_id": listing.get("snapshot_id"),
+    }
+
+
+def import_live_candidates(batch: Mapping[str, Any]) -> list[dict]:
+    """Validate a whole batch; never silently mix fixtures, sources or bad prices.
+
+    Returns PROBABLE candidates for a separate review gate, not eligible prices.
+    """
+    if not isinstance(batch, Mapping):
+        raise ParserContractError("Expected SearchResult object")
+    if (batch.get("schema_version") != "1.0.0" or batch.get("mode") != "LIVE" or
+            batch.get("status") not in {"COMPLETED", "PARTIAL_RESULT"}):
+        raise ParserContractError("Expected completed LIVE Parser contract v1.0.0")
+    statuses = batch.get("source_statuses")
+    if not isinstance(statuses, list) or not statuses or any(
+        not isinstance(item, dict) or item.get("source") != "kolesa_kz"
+        or item.get("status") not in {"OK", "PARTIAL"}
+        for item in statuses
+    ):
+        raise ParserContractError("Unexpected source status")
+    listings = batch.get("listings")
+    if not isinstance(listings, list) or len(listings) > 100:
+        raise ParserContractError("Invalid listings collection")
+    result = []
+    seen = set()
+    for listing in listings:
+        if not isinstance(listing, dict):
+            raise ParserContractError("Invalid listing record")
+        candidate = _candidate(listing)
+        key = (candidate["source"], candidate["listing_id"], candidate["url"])
+        if key in seen:
+            continue
+        seen.add(key)
+        result.append(candidate)
+    return result
