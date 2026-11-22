@@ -1,0 +1,29 @@
+# Parser → Price Agent bridge (v1.0.0)
+
+`src/collectors/parser_contract.py` imports completed LIVE SearchResult payloads into **unverified** Price Agent candidate records, without network calls or database writes.
+
+## Contract
+
+```python
+from src.collectors.parser_contract import import_live_candidates
+
+candidates = import_live_candidates(parser_search_result)
+# candidates[*]["verification_status"] == "PROBABLE"
+```
+
+Only actual Kolesa.kz origin, non-synthetic KZT prices, nonzero integers, timezone-aware capture timestamps and price evidence are accepted. Fixture payloads, blocked sources and mixed origins raise `ParserContractError`. Invalid items abort the entire batch.
+
+The adapter deliberately does **not** infer missing vehicle details, part variants, condition or completeness. Descriptions and seller contacts are not copied. A simple phone pattern redacts candidate titles; upstream privacy controls remain mandatory.
+
+## Pricing safety
+
+The Price Agent's existing `eligible_observations()` filters everything not `VERIFIED`. Therefore raw parser candidates **never** enter automatic price calculations. Independent compatibility, provenance and manual/QA verification must be completed before any candidate could be promoted. Do not add code that automatically sets `VERIFIED` simply because parsing succeeded.
+
+## Remaining integration work
+
+1. Link an authenticated owner review UI, with the candidate and complete evidence trail, to a controlled promotion action.
+2. Use a documented and authorized data channel from the Worker to the Price Agent; do not hardcode Cloudflare Access cookies or owner email.
+3. Validate both systems against the same v1.0.0 schema and real permitted fixtures, including ambiguity and negative cases.
+4. Keep LIVE Kolesa requests disabled until permission required by their published agreement is documented.
+
+Run offline regression tests: `pytest -q tests/test_parser_contract_bridge.py`.
