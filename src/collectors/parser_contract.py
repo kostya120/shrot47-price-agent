@@ -77,15 +77,17 @@ def _candidate(listing: Mapping[str, Any], batch: Mapping[str, Any]) -> dict:
             type(price) is not int or price <= 0 or listing.get("currency") != "KZT"):
         raise ParserContractError("Only proved positive KZT prices are candidates")
     evidence = listing.get("evidence")
-    if not isinstance(evidence, list) or not any(
+    price_evidence = [
+        item["quote"] for item in evidence
+        if
         isinstance(item, dict)
         and item.get("field") in {"observed_price", "raw_price_text", "price"}
         and item.get("location") in {"PRICE_BLOCK", "STRUCTURED_DATA"}
         and isinstance(item.get("quote"), str)
         and (amounts := re.findall(r"(?<!\d)(\d[\d\s]{0,12})\s*(?:₸|тг|kzt|тенге)", item["quote"], re.I))
         and len(amounts) == 1 and int("".join(amounts[0].split())) == price
-        for item in evidence
-    ):
+    ]
+    if not price_evidence:
         raise ParserContractError("Missing price evidence")
     title = listing.get("title")
     if not isinstance(title, str) or not title.strip():
@@ -118,6 +120,7 @@ def _candidate(listing: Mapping[str, Any], batch: Mapping[str, Any]) -> dict:
         "parser_content_hash": listing.get("content_hash"),
         "parser_rules_version": batch["rules_version"],
         "parser_evidence": evidence,
+        "parser_price_quote": price_evidence[0],
     }
 
 
