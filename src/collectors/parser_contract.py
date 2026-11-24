@@ -147,7 +147,7 @@ def import_live_candidates(batch: Mapping[str, Any], *, quarantine: list | None 
     if not isinstance(listings, list) or len(listings) > 100:
         raise ParserContractError("Invalid listings collection")
     result = []
-    seen = set()
+    seen = {}
     for listing in listings:
         if not isinstance(listing, dict):
             raise ParserContractError("Invalid listing record")
@@ -169,7 +169,9 @@ def import_live_candidates(batch: Mapping[str, Any], *, quarantine: list | None 
             continue
         key = (candidate["source"], candidate["listing_id"], candidate["parser_snapshot_id"])
         if key in seen:
+            if seen[key] != candidate:
+                raise ParserContractError("Conflicting records for the same Parser snapshot")
             continue
-        seen.add(key)
+        seen[key] = candidate
         result.append(candidate)
     return result

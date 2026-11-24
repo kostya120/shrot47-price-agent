@@ -68,7 +68,10 @@ async def analyze(
         internal = eligible_observations(await collect_history(session), vehicle, part)
     except SQLAlchemyError:
         raise HTTPException(503, "История продаж временно недоступна") from None
-    promoted = [decide_parser_candidate(row, vehicle, part)[1] for row in parser_rows]
+    parser_part = dict(part)
+    if request.completeness is None and completeness == "STANDARD":
+        parser_part["completeness"] = None
+    promoted = [decide_parser_candidate(row, vehicle, parser_part)[1] for row in parser_rows]
     external = eligible_observations(
         [from_listing(row) for row in [*listings, *promoted]], vehicle, part
     )

@@ -12,7 +12,7 @@ from sqlalchemy.dialects.sqlite import insert
 from ..core.database import engine
 from ..normalizers.part_resolver import PartResolver
 from ..normalizers.vehicle_resolver import VehicleResolver
-from .parser_contract import import_live_candidates
+from .parser_contract import ParserContractError, import_live_candidates
 
 
 snapshots = Table(
@@ -67,7 +67,16 @@ async def import_result(batch: dict, database=engine) -> dict:
                 observed_at=datetime.fromisoformat(row["posted_at"]).astimezone(timezone.utc).isoformat(),
                 payload=json.dumps(row, ensure_ascii=False),
             ).on_conflict_do_nothing()
-            inserted += (await connection.execute(statement)).rowcount
+            written = (await connection.execute(statement)).rowcount
+            if not written:
+                existing = await connection.scalar(select(snapshots.c.payload).where(
+                    snapshots.c.source == row["source"],
+                    snapshots.c.listing_id == row["listing_id"],
+                    snapshots.c.snapshot_id == row["parser_snapshot_id"],
+                ))
+                if json.loads(existing) != row:
+                    raise ParserContractError("Conflicting records for the same Parser snapshot")
+            inserted += written
     return {"candidates": len(candidates), "quarantine": len(quarantine), "inserted": inserted}
 
 
