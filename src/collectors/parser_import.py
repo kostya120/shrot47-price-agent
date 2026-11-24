@@ -2,14 +2,14 @@
 
 import argparse
 import asyncio
-from datetime import datetime, timezone
 import json
 from pathlib import Path
 
-from sqlalchemy import Column, Index, MetaData, String, Table, Text, func, select, update
+from sqlalchemy import Column, Index, MetaData, String, Table, Text, func, inspect, select, update
 from sqlalchemy.dialects.sqlite import insert
 
 from ..core.database import engine
+from ..core.dates import as_utc
 from ..normalizers.part_resolver import PartResolver
 from ..normalizers.vehicle_resolver import VehicleResolver
 from .parser_contract import ParserContractError, import_live_candidates
@@ -35,6 +35,13 @@ def migrate_snapshots(connection):
 
 
 async def latest_candidates(session) -> list[dict]:
+    has_table = await session.run_sync(
+        lambda sync_obj: inspect(
+            sync_obj.get_bind() if hasattr(sync_obj, "get_bind") else sync_obj
+        ).has_table(snapshots.name)
+    )
+    if not has_table:
+        return []
     newest = select(
         snapshots, func.rank().over(
             partition_by=(snapshots.c.source, snapshots.c.listing_id),
@@ -79,7 +86,7 @@ async def import_result(batch: dict, database=engine) -> dict:
             statement = insert(snapshots).values(
                 source=row["source"], listing_id=row["listing_id"],
                 snapshot_id=row["parser_snapshot_id"],
-                observed_at=datetime.fromisoformat(row["posted_at"]).astimezone(timezone.utc).isoformat(),
+                observed_at=as_utc(row["posted_at"]).isoformat(),
                 payload=json.dumps(row, ensure_ascii=False),
             ).on_conflict_do_nothing()
             written = (await connection.execute(statement)).rowcount

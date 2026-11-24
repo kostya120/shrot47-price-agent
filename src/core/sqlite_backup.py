@@ -8,6 +8,7 @@ import sqlite3
 
 def backup(source: Path, destination: Path) -> None:
     source = source.resolve(strict=True)
+    destination.parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as original:
         destination.touch(exist_ok=False)
         try:

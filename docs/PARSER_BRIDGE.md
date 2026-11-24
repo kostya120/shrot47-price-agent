@@ -47,10 +47,12 @@ Before first import on an existing SQLite file, create a verified backup with
 online backup API and supports WAL. To restore, stop writers and point the
 application at a separately copied backup file.
 
-Import applies an additive, repeatable history-index migration. Existing tables
-and snapshots remain readable. The price API accepts optional `oem_number` and
+Import applies an additive, repeatable history-index migration (`init_db()` also runs it). Existing tables
+and snapshots remain readable; if `parser_price_snapshots` has not been created yet, `latest_candidates()`
+returns an empty list instead of failing analysis. The price API accepts optional `oem_number` and
 `region`. Parser observations must be no older than 90 days and must match
 explicit OEM and region constraints. Region currently matches the listing city.
 The Worker uses explicitly labelled OEM values and a city field when available.
-Known incompatible conditions are excluded. For legacy snapshots, replay the
+Known incompatible conditions are excluded (`DEFECT` listings are also excluded for `GOOD`/`EXCELLENT` requests),
+and cross-listing duplicates with identical `parser_content_hash` are collapsed. For legacy snapshots, replay the
 original result to backfill city and condition when those fields were present.

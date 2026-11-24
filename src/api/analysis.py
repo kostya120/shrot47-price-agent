@@ -6,6 +6,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from ..collectors.history import collect_history
 from ..collectors.parser_import import latest_candidates
+from ..core.dates import as_utc
 from ..quality.pipeline import eligible_observations, from_listing
 from ..quality.parser_gate import decide_parser_candidate
 from ..schemas.price import PriceAnalysisResponse
@@ -76,7 +77,10 @@ async def analyze(
     now = datetime.now(timezone.utc)
     promoted = []
     for row in parser_rows:
-        observed = datetime.fromisoformat(row["posted_at"])
+        try:
+            observed = as_utc(row["posted_at"])
+        except (ValueError, TypeError):
+            continue
         if not now - timedelta(days=90) <= observed <= now:
             continue
         if request.region and (row.get("region") or "").casefold() != request.region.casefold():
@@ -94,7 +98,9 @@ async def analyze(
     external = eligible_observations(
         [from_listing(row) for row in [*listings, *promoted]], vehicle, part
     )
-    if request.condition == "DEFECT":
+    if request.condition in {"GOOD", "EXCELLENT"}:
+        external = [row for row in external if row["condition"] != "DEFECT"]
+    elif request.condition == "DEFECT":
         matching_condition = [row for row in external if row["condition"] == "DEFECT"]
         if matching_condition:
             external = matching_condition
