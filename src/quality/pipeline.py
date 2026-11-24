@@ -31,7 +31,11 @@ def from_listing(listing: dict) -> dict:
             "source": listing.get("source"),
             "url": listing.get("url"),
             "listing_snapshot_id": listing.get("listing_id"),
-            "evidence_quotes": [listing.get("title", "")],
+            "evidence_quotes": ([item.get("quote", "") for item in listing.get("parser_evidence", [])]
+                                or [listing.get("title", "")]),
+            "parser_job_id": listing.get("parser_job_id"),
+            "parser_snapshot_id": listing.get("parser_snapshot_id"),
+            "parser_content_hash": listing.get("parser_content_hash"),
         },
         "seller_phone": listing.get("seller_phone"),
         "description": listing.get("description", ""),

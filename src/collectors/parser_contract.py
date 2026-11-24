@@ -4,9 +4,14 @@ This bridge never performs network requests and never marks a market listing VER
 Price Agent must independently review matching, source permission and price evidence.
 """
 from datetime import datetime
+import json
+import os
+from pathlib import Path
 import re
 from typing import Any, Mapping
 from urllib.parse import urlsplit
+
+from jsonschema import Draft202012Validator, FormatChecker
 
 ALLOWED_HOSTS = frozenset({"kolesa.kz", "www.kolesa.kz"})
 PHONE = re.compile(r"(?:\+?7|8)[\s().-]*\d[\d\s().-]{8,16}")
@@ -14,6 +19,19 @@ PHONE = re.compile(r"(?:\+?7|8)[\s().-]*\d[\d\s().-]{8,16}")
 
 class ParserContractError(ValueError):
     """A parser payload cannot be safely consumed by the Price Agent."""
+
+
+def _contract_validator() -> Draft202012Validator:
+    configured = os.getenv("SHROT47_PARSER_SCHEMA")
+    path = Path(configured) if configured else Path(__file__).resolve().parents[2] / "contracts" / "shrot47-contract-v1.schema.json"
+    if not path.is_file():
+        raise ParserContractError(f"Canonical Parser schema is unavailable: {path}")
+    schema = json.loads(path.read_text(encoding="utf-8"))
+    Draft202012Validator.check_schema(schema)
+    return Draft202012Validator(
+        {"$schema": schema["$schema"], "$defs": schema["$defs"], "$ref": "#/$defs/SearchResult"},
+        format_checker=FormatChecker(),
+    )
 
 
 def _timestamp(value: Any) -> str:
@@ -47,7 +65,7 @@ def _listing_url(value: Any) -> str:
     return value
 
 
-def _candidate(listing: Mapping[str, Any]) -> dict:
+def _candidate(listing: Mapping[str, Any], batch: Mapping[str, Any]) -> dict:
     if listing.get("source") != "kolesa_kz" or listing.get("is_synthetic") is not False:
         raise ParserContractError("Synthetic or unknown source cannot enter LIVE import")
     identifier = listing.get("source_listing_id")
@@ -93,7 +111,11 @@ def _candidate(listing: Mapping[str, Any]) -> dict:
         "part_canonical_name": part_name,
         "part_info": part,
         "verification_status": "PROBABLE",
+        "parser_job_id": batch["job_id"],
         "parser_snapshot_id": listing.get("snapshot_id"),
+        "parser_content_hash": listing.get("content_hash"),
+        "parser_rules_version": batch["rules_version"],
+        "parser_evidence": evidence,
     }
 
 
@@ -104,6 +126,11 @@ def import_live_candidates(batch: Mapping[str, Any]) -> list[dict]:
     """
     if not isinstance(batch, Mapping):
         raise ParserContractError("Expected SearchResult object")
+    errors = sorted(_contract_validator().iter_errors(dict(batch)), key=lambda item: list(item.path))
+    if errors:
+        first = errors[0]
+        location = ".".join(str(part) for part in first.path) or "$"
+        raise ParserContractError(f"SearchResult violates canonical schema at {location}: {first.message}")
     if (batch.get("schema_version") != "1.0.0" or batch.get("mode") != "LIVE" or
             batch.get("status") not in {"COMPLETED", "PARTIAL_RESULT"}):
         raise ParserContractError("Expected completed LIVE Parser contract v1.0.0")
@@ -122,7 +149,7 @@ def import_live_candidates(batch: Mapping[str, Any]) -> list[dict]:
     for listing in listings:
         if not isinstance(listing, dict):
             raise ParserContractError("Invalid listing record")
-        candidate = _candidate(listing)
+        candidate = _candidate(listing, batch)
         key = (candidate["source"], candidate["listing_id"], candidate["url"])
         if key in seen:
             continue

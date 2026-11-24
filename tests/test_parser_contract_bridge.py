@@ -1,30 +1,46 @@
 """Offline parser-to-pricing safety tests. No external Kolesa requests."""
 from copy import deepcopy
+from datetime import datetime, timezone
 
 import pytest
 
 from src.collectors.parser_contract import ParserContractError, import_live_candidates
 from src.quality.pipeline import eligible_observations, from_listing
+from src.quality.parser_gate import decide_parser_candidate
+from src.pricing.calculator import PricingCalculator
 
 
 def live_batch():
     return {
         "schema_version": "1.0.0",
+        "job_id": "11111111-1111-4111-8111-111111111111",
         "mode": "LIVE",
         "status": "COMPLETED",
-        "source_statuses": [{"source": "kolesa_kz", "status": "OK"}],
+        "query": {"raw": "Golf 4 generator", "normalized": {}, "search_variants": [], "clarifying_questions": []},
+        "source_statuses": [{"source": "kolesa_kz", "status": "OK", "reason": None, "http_status": 200, "retry_after_seconds": None, "adapter_version": "cf-html-1.0.0", "checked_at": "2026-11-22T04:00:00Z"}],
+        "fetched_at": "2026-11-22T04:00:00Z",
+        "data_as_of": "2026-11-22T04:00:00Z",
+        "cache": {"hit": False, "cached_at": None, "ttl_seconds": None},
+        "warnings": [],
+        "counts": {"returned": 1, "seen": 1, "exact_duplicates_merged": 0, "price_missing_or_non_numeric": 0, "parse_errors": 0},
+        "pagination": {"pages_fetched": 1, "pages_limit": 1, "truncated": False, "truncation_reason": None},
+        "rules_version": "1.0.0",
         "listings": [{
             "source": "kolesa_kz",
             "source_listing_id": "123",
             "url": "https://kolesa.kz/a/show/123",
             "title": "Генератор Golf 4 1.9 TDI +7 701 234 56 78",
             "description": "Seller data must not transfer",
+            "raw_price_text": "35 000 ₸",
             "observed_price": 35000,
             "currency": "KZT",
             "price_parse_status": "PARSED",
             "is_synthetic": False,
             "fetched_at": "2026-11-22T04:00:00Z",
             "snapshot_id": "12345678-1234-1234-1234-123456789abc",
+            "content_hash": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            "observations": [{"seen_at": "2026-11-22T04:00:00Z", "url": "https://kolesa.kz/a/show/123", "snapshot_id": "12345678-1234-1234-1234-123456789abc"}],
+            "attributes_raw": {},
             "attributes_normalized": {
                 "make": "Volkswagen", "model": "Golf", "generation": "4",
                 "engine_code": "ALH", "part_name": "Генератор",
@@ -33,6 +49,11 @@ def live_batch():
                 "field": "observed_price", "location": "PRICE_BLOCK",
                 "quote": "35 000 ₸", "extractor_version": "cf-html-1.0.0"
             }],
+            "city": "Karaganda",
+            "published_at": None,
+            "listing_status": "ACTIVE",
+            "seller_type": "UNKNOWN",
+            "extraction_warnings": [],
         }]
     }
 
@@ -104,3 +125,24 @@ def test_missing_raw_attrs_does_not_invent_vehicle():
     rows = import_live_candidates(batch)
     assert rows[0]["vehicle"]["make"] is None
     assert rows[0]["part_canonical_name"] is None
+
+
+def test_offline_e2e_strict_gate_to_recommendation():
+    batch = live_batch()
+    second = deepcopy(batch["listings"][0])
+    second["source_listing_id"] = "124"
+    second["url"] = "https://kolesa.kz/a/show/124"
+    second["observed_price"] = 37000
+    second["snapshot_id"] = "22345678-1234-1234-1234-123456789abc"
+    second["content_hash"] = "sha256:1123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    second["observations"] = [{"seen_at": "2026-11-22T04:00:00Z", "url": second["url"], "snapshot_id": second["snapshot_id"]}]
+    batch["listings"].append(second)
+    batch["counts"]["returned"] = batch["counts"]["seen"] = 2
+    expected_vehicle = {"make": "Volkswagen", "model": "Golf", "generation": "4", "engine_code": "ALH"}
+    expected_part = {"canonical_name": "Генератор", "completeness": "UNKNOWN"}
+    promoted = [decide_parser_candidate(row, expected_vehicle, expected_part)[1]
+                for row in import_live_candidates(batch)]
+    observations = eligible_observations([from_listing(row) for row in promoted], expected_vehicle, expected_part)
+    result = PricingCalculator().calculate_prices(observations, [], analysis_date=datetime(2026, 11, 23, tzinfo=timezone.utc))
+    assert result["external_clean_count"] == 2
+    assert result["recommended_price_kzt"] > 0
