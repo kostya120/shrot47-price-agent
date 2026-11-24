@@ -50,4 +50,7 @@ application at a separately copied backup file.
 Import applies an additive, repeatable history-index migration. Existing tables
 and snapshots remain readable. The price API accepts optional `oem_number` and
 `region`. Parser observations must be no older than 90 days and must match
-explicit OEM and region constraints. Known incompatible conditions are excluded.
+explicit OEM and region constraints. Region currently matches the listing city.
+The Worker uses explicitly labelled OEM values and a city field when available.
+Known incompatible conditions are excluded. For legacy snapshots, replay the
+original result to backfill city and condition when those fields were present.

@@ -107,7 +107,7 @@ def _candidate(listing: Mapping[str, Any], batch: Mapping[str, Any]) -> dict:
     part.update(canonical_name=part_name, condition=condition, completeness="UNKNOWN")
     return {
         "source": "kolesa_kz",
-        "region": attrs.get("region") or listing.get("city"),
+        "region": listing.get("city"),
         "market_condition": market_condition,
         "listing_id": identifier,
         "url": url,

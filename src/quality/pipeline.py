@@ -73,13 +73,16 @@ def eligible_observations(observations: list[dict], vehicle: dict, part: dict) -
         accepted.append(observation)
     # Prefer the latest snapshot of a listing, with fresh request-local dedup state.
     accepted.sort(key=lambda observation: observation["observed_at"], reverse=True)
-    seen = set()
+    grouped = {}
     unique = []
     for observation in accepted:
         key = observation.get("source_listing_key")
-        if key is not None:
-            if key in seen:
-                continue
-            seen.add(key)
-        unique.append(observation)
+        if key is None:
+            unique.append(observation)
+            continue
+        group = grouped.setdefault(key, [])
+        if not group or group[0]["observed_at"] == observation["observed_at"]:
+            group.append(observation)
+    unique.extend(group[0] for group in grouped.values()
+                  if len({item["price_kzt"] for item in group}) == 1)
     return DeduplicationEngine().deduplicate_listings(unique)

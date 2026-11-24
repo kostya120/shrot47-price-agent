@@ -98,7 +98,9 @@ async def analyze(
         result = pricing_calculator.calculate_prices(
             external,
             internal,
-            condition=request.condition,
+            condition=("GOOD" if not internal and external and all(
+                row["condition"] == request.condition for row in external
+            ) else request.condition),
             completeness=completeness,
             manager_overrides=request.manager_overrides,
         )

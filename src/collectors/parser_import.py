@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 import json
 from pathlib import Path
 
-from sqlalchemy import Column, Index, MetaData, String, Table, Text, func, select
+from sqlalchemy import Column, Index, MetaData, String, Table, Text, func, select, update
 from sqlalchemy.dialects.sqlite import insert
 
 from ..core.database import engine
@@ -84,17 +84,25 @@ async def import_result(batch: dict, database=engine) -> dict:
             ).on_conflict_do_nothing()
             written = (await connection.execute(statement)).rowcount
             if not written:
-                existing = await connection.scalar(select(snapshots.c.payload).where(
+                identity = (
                     snapshots.c.source == row["source"],
                     snapshots.c.listing_id == row["listing_id"],
                     snapshots.c.snapshot_id == row["parser_snapshot_id"],
-                ))
+                )
+                existing = await connection.scalar(select(snapshots.c.payload).where(*identity))
                 stored = json.loads(existing)
+                enrich = "market_condition" in row and "market_condition" not in stored
                 for field in ("region", "market_condition"):
                     if field in row and field not in stored:
                         stored[field] = row[field]
+                if enrich and stored["part_info"]["condition"] == "UNKNOWN":
+                    stored["part_info"]["condition"] = row["part_info"]["condition"]
                 if stored != row:
                     raise ParserContractError("Conflicting records for the same Parser snapshot")
+                if enrich:
+                    await connection.execute(update(snapshots).where(*identity).values(
+                        payload=json.dumps(row, ensure_ascii=False),
+                    ))
             inserted += written
     return {"candidates": len(candidates), "quarantine": len(quarantine), "inserted": inserted}
 

@@ -34,5 +34,7 @@ async def test_worker_json_import_history_and_quarantine():
         assert all(row["parser_snapshot_id"] and row["parser_evidence"] for row in priced)
         assert all(row["vehicle"]["make"] and row["part_canonical_name"] for row in priced)
         assert [row["price_kzt"] for row in latest] == [37000]
+        assert latest[0]["part_info"]["oem_number"] == "06A903023"
+        assert latest[0]["region"] == "Караганда"
     finally:
         await database.dispose()

@@ -102,7 +102,7 @@ async def test_matching_data_and_repeated_requests(monkeypatch):
 
 
 async def test_price_range_after_duplicate_url_variant(monkeypatch):
-    duplicate = listing(1, price=90000, url="https://example.com/listing/1?ref=other")
+    duplicate = listing(1, url="https://example.com/listing/1?ref=other")
     monkeypatch.setattr(main, "real_data", [listing(), duplicate, listing(2, price=34000)])
     response = await post({"query": "Генератор Passat B5 AEB"})
     assert response.status_code == 200
@@ -113,6 +113,15 @@ async def test_price_range_after_duplicate_url_variant(monkeypatch):
     assert body["external_market"]["median_kzt"] == 32000
     assert body["shrot47_recommendation"]["recommended_price"] == 32000
     assert body["shrot47_recommendation"]["confidence_level"] in {"LOW", "MEDIUM", "HIGH"}
+
+
+async def test_conflicting_duplicate_is_excluded_in_both_orders(monkeypatch):
+    records = [listing(1), listing(1, price=90000), listing(2, price=34000)]
+    for ordered in (records, list(reversed(records))):
+        monkeypatch.setattr(main, "real_data", ordered)
+        response = await post({"query": "Генератор Passat B5 AEB"})
+        assert_no_price(response)
+        assert response.json()["external_market"]["count"] == 1
 
 
 async def test_parser_market_filters(monkeypatch):

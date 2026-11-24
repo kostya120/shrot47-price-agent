@@ -3,8 +3,8 @@ import {pathToFileURL} from 'node:url';
 const {GlobalKolesaJobs} = await import(pathToFileURL(process.argv[2]).href);
 const price = process.argv[3];
 const cards = [
-  ['123', '/a/show/123', 'Генератор Volkswagen Golf 4 ALH', price],
-  ['123', '/a/show/123?ref=duplicate', 'Генератор Volkswagen Golf 4 ALH', price],
+  ['123', '/a/show/123', 'Генератор Volkswagen Golf 4 ALH OEM: 06A903023', price],
+  ['123', '/a/show/123?ref=duplicate', 'Генератор Volkswagen Golf 4 ALH OEM: 06A903023', price],
   ['124', '/a/show/124', 'Генератор Volkswagen Golf 4 ALH', ''],
 ];
 globalThis.fetch = async () => new Response('<html></html>', {
@@ -24,6 +24,7 @@ globalThis.HTMLRewriter = class {
       this.handlers.get('.a-card a[href]').element({getAttribute: () => href});
       this.handlers.get('.a-card__title').text({text: title});
       this.handlers.get('.a-card__price').text({text: amount});
+      this.handlers.get('.a-card__city').text({text: 'Караганда'});
       end();
     }
     return response;
