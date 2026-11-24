@@ -81,7 +81,9 @@ def _candidate(listing: Mapping[str, Any], batch: Mapping[str, Any]) -> dict:
         isinstance(item, dict)
         and item.get("field") in {"observed_price", "raw_price_text", "price"}
         and item.get("location") in {"PRICE_BLOCK", "STRUCTURED_DATA"}
-        and isinstance(item.get("quote"), str) and item["quote"].strip()
+        and isinstance(item.get("quote"), str)
+        and (amounts := re.findall(r"(?<!\d)(\d[\d\s]{0,12})\s*(?:₸|тг|kzt|тенге)", item["quote"], re.I))
+        and len(amounts) == 1 and int("".join(amounts[0].split())) == price
         for item in evidence
     ):
         raise ParserContractError("Missing price evidence")
@@ -161,10 +163,11 @@ def import_live_candidates(batch: Mapping[str, Any], *, quarantine: list | None 
                 "parser_snapshot_id": listing["snapshot_id"], "parser_job_id": batch["job_id"],
                 "parser_content_hash": listing["content_hash"],
                 "parser_rules_version": batch["rules_version"],
+                "raw_price_text": listing["raw_price_text"], "parser_evidence": listing["evidence"],
                 "verification_status": "QUARANTINE", "reason": listing["price_parse_status"],
             })
             continue
-        key = (candidate["source"], candidate["listing_id"])
+        key = (candidate["source"], candidate["listing_id"], candidate["parser_snapshot_id"])
         if key in seen:
             continue
         seen.add(key)

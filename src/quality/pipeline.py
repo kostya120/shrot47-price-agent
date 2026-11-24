@@ -32,7 +32,8 @@ def from_listing(listing: dict) -> dict:
             "url": listing.get("url"),
             "listing_snapshot_id": listing.get("parser_snapshot_id") or listing.get("listing_id"),
             "parser_evidence": listing.get("parser_evidence", []),
-            "evidence_quotes": ([item.get("quote", "") for item in listing.get("parser_evidence", [])]
+            "evidence_quotes": ([item.get("quote", "") for item in listing.get("parser_evidence", [])
+                                 if item.get("field") in {"observed_price", "raw_price_text", "price"}]
                                 or [listing.get("title", "")]),
             "parser_job_id": listing.get("parser_job_id"),
             "parser_snapshot_id": listing.get("parser_snapshot_id"),

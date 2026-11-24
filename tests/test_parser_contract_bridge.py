@@ -103,6 +103,7 @@ def test_invalid_batch_header_fails_closed(change):
     ("currency", "USD"),
     ("price_parse_status", "MISSING"),
     ("observed_price", 0),
+    ("observed_price", 90000),
     ("observed_price", True),
     ("url", "https://not-kolesa.kz/a/show/123"),
     ("url", "https://kolesa.kz.evil.test/a/show/123"),
@@ -136,6 +137,7 @@ def test_offline_e2e_strict_gate_to_recommendation():
     second["source_listing_id"] = "124"
     second["url"] = "https://kolesa.kz/a/show/124"
     second["observed_price"] = 37000
+    second["evidence"][0]["quote"] = "37 000 ₸"
     second["snapshot_id"] = "22345678-1234-1234-1234-123456789abc"
     second["content_hash"] = "sha256:1123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
     second["observations"] = [{"seen_at": "2026-11-22T04:00:00Z", "url": second["url"], "snapshot_id": second["snapshot_id"]}]

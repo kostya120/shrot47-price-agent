@@ -27,17 +27,16 @@ snapshots = Table(
 
 async def latest_candidates(session) -> list[dict]:
     statement = select(snapshots).order_by(snapshots.c.observed_at.desc(), snapshots.c.snapshot_id)
-    seen = set()
-    candidates = []
+    latest = {}
     for record in (await session.execute(statement)).mappings():
         key = record["source"], record["listing_id"]
-        if key in seen:
-            continue
-        seen.add(key)
-        row = json.loads(record["payload"])
-        if row["verification_status"] == "PROBABLE":
-            candidates.append(row)
-    return candidates
+        group = latest.setdefault(key, [])
+        if not group or group[0]["observed_at"] == record["observed_at"]:
+            group.append(record)
+    return [
+        row for group in latest.values() if len(group) == 1
+        if (row := json.loads(group[0]["payload"]))["verification_status"] == "PROBABLE"
+    ]
 
 
 async def import_result(batch: dict, database=engine) -> dict:
@@ -47,11 +46,17 @@ async def import_result(batch: dict, database=engine) -> dict:
     for row in candidates:
         make, model, generation, engine_code, year = vehicle_resolver.resolve(row["title"])
         part, side, position, completeness = part_resolver.resolve(row["title"])
-        row["vehicle"].update(make=make, model=model, generation=generation,
-                              engine_code=engine_code, year_from=year)
-        row["part_canonical_name"] = part
-        row["part_info"].update(canonical_name=part, side=side, position=position,
-                                completeness=completeness or "UNKNOWN")
+        for key, value in dict(make=make, model=model, generation=generation,
+                               engine_code=engine_code, year_from=year).items():
+            if row["vehicle"].get(key) is None:
+                row["vehicle"][key] = value
+        row["part_canonical_name"] = row["part_canonical_name"] or part
+        row["part_info"]["canonical_name"] = row["part_canonical_name"]
+        for key, value in dict(side=side, position=position).items():
+            if row["part_info"].get(key) is None:
+                row["part_info"][key] = value
+        if completeness and completeness != "STANDARD":
+            row["part_info"]["completeness"] = completeness
     inserted = 0
     async with database.begin() as connection:
         await connection.run_sync(snapshots.metadata.create_all)
