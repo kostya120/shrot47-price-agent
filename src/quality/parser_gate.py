@@ -14,7 +14,13 @@ def decide_parser_candidate(candidate: dict, expected_vehicle: dict, expected_pa
     )
     part_ok = bool(expected_part.get("canonical_name") and actual_part
                    and str(expected_part["canonical_name"]).casefold() == str(actual_part).casefold())
-    included = vehicle_ok and part_ok
+    constraints = [(expected_vehicle, actual_vehicle, key) for key in ("engine_code",)]
+    actual_part_info = candidate.get("part_info") or {}
+    constraints += [(expected_part, actual_part_info, key) for key in ("side", "position", "completeness")]
+    optional_ok = all(not expected.get(key) or (actual.get(key) and
+                      str(expected[key]).casefold() == str(actual[key]).casefold())
+                      for expected, actual, key in constraints)
+    included = vehicle_ok and part_ok and optional_ok
     reasons = ([{"code": "MATCH_VERIFIED", "explanation": "Vehicle generation and part match exactly"}]
                if included else [{"code": "NEEDS_REVIEW_LOW_SCORE", "explanation": "Strict vehicle and part match was not proven"}])
     decision = {

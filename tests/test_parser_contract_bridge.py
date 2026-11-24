@@ -1,8 +1,11 @@
 """Offline parser-to-pricing safety tests. No external Kolesa requests."""
 from copy import deepcopy
 from datetime import datetime, timezone
+import json
+from pathlib import Path
 
 import pytest
+from jsonschema import Draft202012Validator, FormatChecker
 
 from src.collectors.parser_contract import ParserContractError, import_live_candidates
 from src.quality.pipeline import eligible_observations, from_listing
@@ -146,3 +149,17 @@ def test_offline_e2e_strict_gate_to_recommendation():
     result = PricingCalculator().calculate_prices(observations, [], analysis_date=datetime(2026, 11, 23, tzinfo=timezone.utc))
     assert result["external_clean_count"] == 2
     assert result["recommended_price_kzt"] > 0
+
+
+def test_strict_gate_quarantines_engine_mismatch_and_decision_matches_schema():
+    candidate = import_live_candidates(live_batch())[0]
+    decision, promoted = decide_parser_candidate(
+        candidate,
+        {"make": "Volkswagen", "model": "Golf", "generation": "4", "engine_code": "AZM"},
+        {"canonical_name": "Генератор"},
+    )
+    assert decision["included_in_calculation"] is False
+    assert decision["match_status"] == "NEEDS_REVIEW"
+    assert promoted["verification_status"] == "PROBABLE"
+    schema = json.loads((Path(__file__).parents[1] / "contracts" / "shrot47-contract-v1.schema.json").read_text(encoding="utf-8"))
+    Draft202012Validator({"$schema": schema["$schema"], "$defs": schema["$defs"], "$ref": "#/$defs/ListingDecision"}, format_checker=FormatChecker()).validate(decision)
