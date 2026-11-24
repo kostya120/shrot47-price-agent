@@ -14,9 +14,12 @@ def decide_parser_candidate(candidate: dict, expected_vehicle: dict, expected_pa
     )
     part_ok = bool(expected_part.get("canonical_name") and actual_part
                    and str(expected_part["canonical_name"]).casefold() == str(actual_part).casefold())
-    constraints = [(expected_vehicle, actual_vehicle, key) for key in ("engine_code",)]
+    constraints = [(expected_vehicle, actual_vehicle, key) for key in
+                   ("engine_code", "year_from", "year_to", "body_type", "engine_volume_l",
+                    "fuel_type", "transmission_type", "transmission_code")]
     actual_part_info = candidate.get("part_info") or {}
-    constraints += [(expected_part, actual_part_info, key) for key in ("side", "position", "completeness")]
+    constraints += [(expected_part, actual_part_info, key) for key in
+                    ("oem_number", "side", "position", "completeness")]
     optional_ok = all(not expected.get(key) or (actual.get(key) and
                       str(expected[key]).casefold() == str(actual[key]).casefold())
                       for expected, actual, key in constraints)

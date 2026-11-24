@@ -97,7 +97,7 @@ def _candidate(listing: Mapping[str, Any], batch: Mapping[str, Any]) -> dict:
     part_name = attrs.get("part_name")
     vehicle = {k: attrs.get(k) for k in ("make", "model", "generation", "engine_code",
                                          "year_from", "year_to")}
-    part = {k: attrs.get(k) for k in ("side", "position")}
+    part = {k: attrs.get(k) for k in ("side", "position", "oem_number")}
     part.update(canonical_name=part_name, condition="UNKNOWN", completeness="UNKNOWN")
     return {
         "source": "kolesa_kz",
