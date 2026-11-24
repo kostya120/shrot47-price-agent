@@ -36,5 +36,10 @@ async def test_worker_json_import_history_and_quarantine():
         assert [row["price_kzt"] for row in latest] == [37000]
         assert latest[0]["part_info"]["oem_number"] == "06A903023"
         assert latest[0]["region"] == "Караганда"
+        for uncertain in ("06A903023.A", "06A903023/06A903024"):
+            result = json.loads(subprocess.check_output(
+                ["node", str(probe), worker, "35000 ₸", uncertain], encoding="utf-8"
+            ))
+            assert "oem_number" not in result["listings"][0]["attributes_normalized"]
     finally:
         await database.dispose()

@@ -2,9 +2,11 @@ import {pathToFileURL} from 'node:url';
 
 const {GlobalKolesaJobs} = await import(pathToFileURL(process.argv[2]).href);
 const price = process.argv[3];
+const oem = process.argv[4] ?? '06A903023';
+const title = `Генератор Volkswagen Golf 4 ALH OEM: ${oem}`;
 const cards = [
-  ['123', '/a/show/123', 'Генератор Volkswagen Golf 4 ALH OEM: 06A903023', price],
-  ['123', '/a/show/123?ref=duplicate', 'Генератор Volkswagen Golf 4 ALH OEM: 06A903023', price],
+  ['123', '/a/show/123', title, price],
+  ['123', '/a/show/123?ref=duplicate', title, price],
   ['124', '/a/show/124', 'Генератор Volkswagen Golf 4 ALH', ''],
 ];
 globalThis.fetch = async () => new Response('<html></html>', {

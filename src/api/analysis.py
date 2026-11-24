@@ -94,6 +94,10 @@ async def analyze(
     external = eligible_observations(
         [from_listing(row) for row in [*listings, *promoted]], vehicle, part
     )
+    if request.condition == "DEFECT":
+        matching_condition = [row for row in external if row["condition"] == "DEFECT"]
+        if matching_condition:
+            external = matching_condition
     try:
         result = pricing_calculator.calculate_prices(
             external,
