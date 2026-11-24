@@ -28,6 +28,8 @@ class PriceAnalysisRequest(BaseModel):
     query: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
     condition: Literal["GOOD", "DEFECT", "EXCELLENT", "UNKNOWN"] = "GOOD"
     completeness: Literal["BARE", "COMPLETE", "STANDARD", "UNKNOWN"] | None = None
+    oem_number: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)] | None = None
+    region: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)] | None = None
     manager_overrides: Optional[ManagerOverrides] = Field(
         None, description="Manager adjustments: {markup_percent, min_price_kzt, max_price_kzt}"
     )

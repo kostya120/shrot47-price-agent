@@ -1,4 +1,5 @@
 """Analysis orchestration; every price must have compatible, verified evidence."""
+from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException
 from sqlalchemy.exc import SQLAlchemyError
@@ -69,9 +70,27 @@ async def analyze(
     except SQLAlchemyError:
         raise HTTPException(503, "История продаж временно недоступна") from None
     parser_part = dict(part)
+    parser_part["oem_number"] = request.oem_number
     if request.completeness is None and completeness == "STANDARD":
         parser_part["completeness"] = None
-    promoted = [decide_parser_candidate(row, vehicle, parser_part)[1] for row in parser_rows]
+    now = datetime.now(timezone.utc)
+    promoted = []
+    for row in parser_rows:
+        observed = datetime.fromisoformat(row["posted_at"])
+        if not now - timedelta(days=90) <= observed <= now:
+            continue
+        if request.region and (row.get("region") or "").casefold() != request.region.casefold():
+            continue
+        observed_condition = row["part_info"].get("condition", "UNKNOWN")
+        if row.get("market_condition") in {"NEW_ORIGINAL", "NEW_AFTERMARKET", "REMANUFACTURED", "FOR_PARTS"}:
+            continue
+        if request.condition != "UNKNOWN" and observed_condition not in ("UNKNOWN", request.condition):
+            continue
+        promoted.append(decide_parser_candidate(row, vehicle, parser_part)[1])
+    if request.oem_number or request.region:
+        # Legacy rows lack independently verified OEM and region evidence.
+        listings = []
+        internal = []
     external = eligible_observations(
         [from_listing(row) for row in [*listings, *promoted]], vehicle, part
     )

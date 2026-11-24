@@ -17,6 +17,8 @@ def from_listing(listing: dict) -> dict:
         "observed_at": listing.get("posted_at"),
         "observation_type": "MARKET_LISTING",
         "source_type": "EXTERNAL",
+        "source_listing_key": (listing["source"], listing["listing_id"])
+        if listing.get("source") and listing.get("listing_id") else None,
         "vehicle": vehicle,
         "part": {
             **part,
@@ -71,4 +73,13 @@ def eligible_observations(observations: list[dict], vehicle: dict, part: dict) -
         accepted.append(observation)
     # Prefer the latest snapshot of a listing, with fresh request-local dedup state.
     accepted.sort(key=lambda observation: observation["observed_at"], reverse=True)
-    return DeduplicationEngine().deduplicate_listings(accepted)
+    seen = set()
+    unique = []
+    for observation in accepted:
+        key = observation.get("source_listing_key")
+        if key is not None:
+            if key in seen:
+                continue
+            seen.add(key)
+        unique.append(observation)
+    return DeduplicationEngine().deduplicate_listings(unique)

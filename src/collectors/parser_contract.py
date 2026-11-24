@@ -102,9 +102,13 @@ def _candidate(listing: Mapping[str, Any], batch: Mapping[str, Any]) -> dict:
     vehicle = {k: attrs.get(k) for k in ("make", "model", "generation", "engine_code",
                                          "year_from", "year_to")}
     part = {k: attrs.get(k) for k in ("side", "position", "oem_number")}
-    part.update(canonical_name=part_name, condition="UNKNOWN", completeness="UNKNOWN")
+    market_condition = attrs.get("condition")
+    condition = "DEFECT" if market_condition in {"FAULTY", "FOR_PARTS"} else "UNKNOWN"
+    part.update(canonical_name=part_name, condition=condition, completeness="UNKNOWN")
     return {
         "source": "kolesa_kz",
+        "region": attrs.get("region") or listing.get("city"),
+        "market_condition": market_condition,
         "listing_id": identifier,
         "url": url,
         "title": PHONE.sub("[REDACTED_CONTACT]", title).strip()[:500],

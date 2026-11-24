@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 import json
 from pathlib import Path
 
-from sqlalchemy import Column, MetaData, String, Table, Text, select
+from sqlalchemy import Column, Index, MetaData, String, Table, Text, func, select
 from sqlalchemy.dialects.sqlite import insert
 
 from ..core.database import engine
@@ -23,10 +23,25 @@ snapshots = Table(
     Column("observed_at", String, nullable=False),
     Column("payload", Text, nullable=False),
 )
+history_index = Index(
+    "ix_parser_snapshot_history", snapshots.c.source, snapshots.c.listing_id,
+    snapshots.c.observed_at.desc(),
+)
+
+
+def migrate_snapshots(connection):
+    snapshots.metadata.create_all(connection)
+    history_index.create(connection, checkfirst=True)
 
 
 async def latest_candidates(session) -> list[dict]:
-    statement = select(snapshots).order_by(snapshots.c.observed_at.desc(), snapshots.c.snapshot_id)
+    newest = select(
+        snapshots, func.rank().over(
+            partition_by=(snapshots.c.source, snapshots.c.listing_id),
+            order_by=snapshots.c.observed_at.desc(),
+        ).label("recency"),
+    ).subquery()
+    statement = select(newest).where(newest.c.recency == 1)
     latest = {}
     for record in (await session.execute(statement)).mappings():
         key = record["source"], record["listing_id"]
@@ -59,7 +74,7 @@ async def import_result(batch: dict, database=engine) -> dict:
             row["part_info"]["completeness"] = completeness
     inserted = 0
     async with database.begin() as connection:
-        await connection.run_sync(snapshots.metadata.create_all)
+        await connection.run_sync(migrate_snapshots)
         for row in candidates + quarantine:
             statement = insert(snapshots).values(
                 source=row["source"], listing_id=row["listing_id"],
@@ -74,7 +89,11 @@ async def import_result(batch: dict, database=engine) -> dict:
                     snapshots.c.listing_id == row["listing_id"],
                     snapshots.c.snapshot_id == row["parser_snapshot_id"],
                 ))
-                if json.loads(existing) != row:
+                stored = json.loads(existing)
+                for field in ("region", "market_condition"):
+                    if field in row and field not in stored:
+                        stored[field] = row[field]
+                if stored != row:
                     raise ParserContractError("Conflicting records for the same Parser snapshot")
             inserted += written
     return {"candidates": len(candidates), "quarantine": len(quarantine), "inserted": inserted}

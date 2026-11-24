@@ -39,3 +39,15 @@ analysis consider the newest snapshot for each source listing through the existi
 compatibility gate. For a local cross-repository test, set `PA02_WORKER_SOURCE`
 to the path to the Parser Worker's `cloudflare_worker/src/index.mjs` and run
 `python -m pytest tests/test_parser_snapshot_import.py -q`.
+
+## PA-03 / PA-04
+
+Before first import on an existing SQLite file, create a verified backup with
+`python -m src.core.sqlite_backup prices.db prices-backup.db`. This uses SQLite's
+online backup API and supports WAL. To restore, stop writers and point the
+application at a separately copied backup file.
+
+Import applies an additive, repeatable history-index migration. Existing tables
+and snapshots remain readable. The price API accepts optional `oem_number` and
+`region`. Parser observations must be no older than 90 days and must match
+explicit OEM and region constraints. Known incompatible conditions are excluded.
