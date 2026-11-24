@@ -27,3 +27,15 @@ The Price Agent's existing `eligible_observations()` filters everything not `VER
 4. Keep LIVE Kolesa requests disabled until permission required by their published agreement is documented.
 
 Run offline regression tests: `pytest -q tests/test_parser_contract_bridge.py`.
+# PA-02 snapshot import
+
+Run `python -m src.collectors.parser_import result.json` against the configured
+Price Agent SQLite database. The command creates the snapshot table, stores valid
+listings and quarantines listings with an unparsed price. Replaying the same
+snapshot is idempotent.
+
+After the table is initialized, `PARSER_SNAPSHOTS_ENABLED=true` lets price
+analysis consider the newest snapshot for each source listing through the existing
+compatibility gate. For a local cross-repository test, set `PA02_WORKER_SOURCE`
+to the path to the Parser Worker's `cloudflare_worker/src/index.mjs` and run
+`python -m pytest tests/test_parser_snapshot_import.py -q`.

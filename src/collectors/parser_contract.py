@@ -119,7 +119,7 @@ def _candidate(listing: Mapping[str, Any], batch: Mapping[str, Any]) -> dict:
     }
 
 
-def import_live_candidates(batch: Mapping[str, Any]) -> list[dict]:
+def import_live_candidates(batch: Mapping[str, Any], *, quarantine: list | None = None) -> list[dict]:
     """Validate a whole batch; never silently mix fixtures, sources or bad prices.
 
     Returns PROBABLE candidates for a separate review gate, not eligible prices.
@@ -149,8 +149,22 @@ def import_live_candidates(batch: Mapping[str, Any]) -> list[dict]:
     for listing in listings:
         if not isinstance(listing, dict):
             raise ParserContractError("Invalid listing record")
-        candidate = _candidate(listing, batch)
-        key = (candidate["source"], candidate["listing_id"], candidate["url"])
+        try:
+            candidate = _candidate(listing, batch)
+        except ParserContractError:
+            if (quarantine is None or listing["is_synthetic"] or listing["source"] != "kolesa_kz"
+                    or listing["price_parse_status"] == "PARSED"):
+                raise
+            quarantine.append({
+                "source": listing["source"], "listing_id": listing["source_listing_id"],
+                "url": _listing_url(listing["url"]), "posted_at": listing["fetched_at"],
+                "parser_snapshot_id": listing["snapshot_id"], "parser_job_id": batch["job_id"],
+                "parser_content_hash": listing["content_hash"],
+                "parser_rules_version": batch["rules_version"],
+                "verification_status": "QUARANTINE", "reason": listing["price_parse_status"],
+            })
+            continue
+        key = (candidate["source"], candidate["listing_id"])
         if key in seen:
             continue
         seen.add(key)

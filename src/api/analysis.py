@@ -4,7 +4,9 @@ from fastapi import HTTPException
 from sqlalchemy.exc import SQLAlchemyError
 
 from ..collectors.history import collect_history
+from ..collectors.parser_import import latest_candidates
 from ..quality.pipeline import eligible_observations, from_listing
+from ..quality.parser_gate import decide_parser_candidate
 from ..schemas.price import PriceAnalysisResponse
 
 
@@ -18,6 +20,7 @@ async def analyze(
     pricing_calculator,
     listings,
     demo_mode=False,
+    parser_snapshots_enabled=False,
 ):
     make, model, generation, engine_code, year = vehicle_resolver.resolve(request.query)
     canonical_part, side, position, completeness = part_resolver.resolve(
@@ -60,11 +63,15 @@ async def analyze(
         response["clarifying_questions"] = questions
         return PriceAnalysisResponse(**response)
 
-    external = eligible_observations([from_listing(row) for row in listings], vehicle, part)
     try:
+        parser_rows = await latest_candidates(session) if parser_snapshots_enabled else []
         internal = eligible_observations(await collect_history(session), vehicle, part)
     except SQLAlchemyError:
         raise HTTPException(503, "История продаж временно недоступна") from None
+    promoted = [decide_parser_candidate(row, vehicle, part)[1] for row in parser_rows]
+    external = eligible_observations(
+        [from_listing(row) for row in [*listings, *promoted]], vehicle, part
+    )
     try:
         result = pricing_calculator.calculate_prices(
             external,
@@ -117,6 +124,9 @@ async def analyze(
                 q for q in o["evidence_json"]["evidence_quotes"] if isinstance(q, str) and q.strip()
             ),
             "timestamp": o["observed_at"],
+            **{key: o["evidence_json"].get(key) for key in (
+                "parser_job_id", "parser_snapshot_id", "parser_content_hash", "parser_rules_version",
+            )},
         }
         for o in result["used_observations"][:5]
     ]

@@ -88,6 +88,10 @@ class Shrot47Recommendation(BaseModel):
 
 
 class EvidenceItem(BaseModel):
+    parser_job_id: str | None = None
+    parser_snapshot_id: str | None = None
+    parser_content_hash: str | None = None
+    parser_rules_version: str | None = None
     """Evidence item with source reference."""
 
     source: str

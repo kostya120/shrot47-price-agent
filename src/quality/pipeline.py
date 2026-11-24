@@ -37,6 +37,7 @@ def from_listing(listing: dict) -> dict:
             "parser_job_id": listing.get("parser_job_id"),
             "parser_snapshot_id": listing.get("parser_snapshot_id"),
             "parser_content_hash": listing.get("parser_content_hash"),
+            "parser_rules_version": listing.get("parser_rules_version"),
         },
         "seller_phone": listing.get("seller_phone"),
         "description": listing.get("description", ""),
