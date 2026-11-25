@@ -5,10 +5,12 @@ from fastapi import HTTPException
 from sqlalchemy.exc import SQLAlchemyError
 
 from ..collectors.history import collect_history
-from ..collectors.parser_import import latest_candidates
+from ..collectors.parser_import import import_result, latest_candidates
+from ..collectors.live_search import search_kolesa_live
+from ..core.database import engine
 from ..core.dates import as_utc
-from ..quality.pipeline import eligible_observations, from_listing
 from ..quality.parser_gate import decide_parser_candidate
+from ..quality.pipeline import eligible_observations, from_listing
 from ..schemas.price import PriceAnalysisResponse
 
 
@@ -67,6 +69,13 @@ async def analyze(
 
     try:
         parser_rows = await latest_candidates(session) if parser_snapshots_enabled else []
+        # If no snapshots stored yet for this vehicle/part, run live search on demand
+        if parser_snapshots_enabled and not parser_rows:
+            search_query = f"{canonical_part} {make} {model} {generation or ''}".strip()
+            live_batch = await search_kolesa_live(search_query)
+            if live_batch:
+                await import_result(live_batch, database=engine)
+                parser_rows = await latest_candidates(session)
         internal = eligible_observations(await collect_history(session), vehicle, part)
     except SQLAlchemyError:
         raise HTTPException(503, "История продаж временно недоступна") from None
