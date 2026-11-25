@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     database_url: str = f"sqlite+aiosqlite:///{DATABASE_URI_PATH}"
     demo_mode: bool = False
     parser_snapshots_enabled: bool = False
+    live_search_enabled: bool = False
     market_csv_path: Path = PROJECT_ROOT / "data" / "real_market_data.csv"
 
     # Optional LLM API Keys (not required for core functionality)

@@ -75,6 +75,7 @@ async def analyze_price(
         listings=listings,
         demo_mode=settings.demo_mode,
         parser_snapshots_enabled=settings.parser_snapshots_enabled,
+        live_search_enabled=settings.live_search_enabled,
     )
 
 

@@ -25,6 +25,7 @@ async def analyze(
     listings,
     demo_mode=False,
     parser_snapshots_enabled=False,
+    live_search_enabled=False,
 ):
     make, model, generation, engine_code, year = vehicle_resolver.resolve(request.query)
     canonical_part, side, position, completeness = part_resolver.resolve(
@@ -69,13 +70,6 @@ async def analyze(
 
     try:
         parser_rows = await latest_candidates(session) if parser_snapshots_enabled else []
-        # If no snapshots stored yet for this vehicle/part, run live search on demand
-        if parser_snapshots_enabled and not parser_rows:
-            search_query = f"{canonical_part} {make} {model} {generation or ''}".strip()
-            live_batch = await search_kolesa_live(search_query)
-            if live_batch:
-                await import_result(live_batch, database=engine)
-                parser_rows = await latest_candidates(session)
         internal = eligible_observations(await collect_history(session), vehicle, part)
     except SQLAlchemyError:
         raise HTTPException(503, "История продаж временно недоступна") from None
@@ -84,22 +78,42 @@ async def analyze(
     if request.completeness is None and completeness == "STANDARD":
         parser_part["completeness"] = None
     now = datetime.now(timezone.utc)
-    promoted = []
-    for row in parser_rows:
-        try:
-            observed = as_utc(row["posted_at"])
-        except (ValueError, TypeError):
-            continue
-        if not now - timedelta(days=90) <= observed <= now:
-            continue
-        if request.region and (row.get("region") or "").casefold() != request.region.casefold():
-            continue
-        observed_condition = row["part_info"].get("condition", "UNKNOWN")
-        if row.get("market_condition") in {"NEW_ORIGINAL", "NEW_AFTERMARKET", "REMANUFACTURED", "FOR_PARTS"}:
-            continue
-        if request.condition != "UNKNOWN" and observed_condition not in ("UNKNOWN", request.condition):
-            continue
-        promoted.append(decide_parser_candidate(row, vehicle, parser_part)[1])
+
+    def _filter_and_promote(rows):
+        matched = []
+        for row in rows:
+            try:
+                observed = as_utc(row["posted_at"])
+            except (ValueError, TypeError):
+                continue
+            if not now - timedelta(days=90) <= observed <= now:
+                continue
+            if request.region and (row.get("region") or "").casefold() != request.region.casefold():
+                continue
+            observed_condition = row["part_info"].get("condition", "UNKNOWN")
+            if row.get("market_condition") in {"NEW_ORIGINAL", "NEW_AFTERMARKET", "REMANUFACTURED", "FOR_PARTS"}:
+                continue
+            if request.condition != "UNKNOWN" and observed_condition not in ("UNKNOWN", request.condition):
+                continue
+            decision, candidate = decide_parser_candidate(row, vehicle, parser_part)
+            if decision["included_in_calculation"]:
+                matched.append(candidate)
+        return matched
+
+    promoted = _filter_and_promote(parser_rows)
+    if live_search_enabled and parser_snapshots_enabled and len(promoted) < 2:
+        pos_word = "передний " if position == "FRONT" else "задний " if position == "REAR" else ""
+        short_part = f"{pos_word}{canonical_part.split()[0]}".strip()
+        queries = [request.query]
+        if short_part.casefold() != request.query.casefold():
+            queries.append(short_part)
+        for q in queries:
+            live_batch = await search_kolesa_live(q, make=make, model=model)
+            if live_batch:
+                await import_result(live_batch, database=engine)
+        await session.commit()
+        parser_rows = await latest_candidates(session)
+        promoted = _filter_and_promote(parser_rows)
     if request.oem_number or request.region:
         # Legacy rows lack independently verified OEM and region evidence.
         listings = []

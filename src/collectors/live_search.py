@@ -1,15 +1,16 @@
 """Live Kolesa.kz search adapter to fetch real-time market cards into v1.0.0 SearchResult."""
 
-import asyncio
 from datetime import datetime, timezone
 import hashlib
 import re
 from urllib.parse import quote, urljoin
 import uuid
 
-import httpx
 from bs4 import BeautifulSoup
+import httpx
 
+from ..normalizers.part_resolver import PartResolver
+from ..normalizers.vehicle_resolver import VehicleResolver
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
@@ -17,16 +18,69 @@ HEADERS = {
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
 }
 
+KZ_CITIES = (
+    "Алматы",
+    "Астана",
+    "Караганда",
+    "Шымкент",
+    "Актобе",
+    "Тараз",
+    "Павлодар",
+    "Усть-Каменогорск",
+    "Семей",
+    "Атырау",
+    "Костанай",
+    "Кызылорда",
+    "Уральск",
+    "Петропавловск",
+    "Актау",
+    "Темиртау",
+    "Туркестан",
+    "Кокшетау",
+    "Талдыкорган",
+    "Экибастуз",
+    "Рудный",
+)
 
-async def search_kolesa_live(query_text: str, max_results: int = 15) -> dict | None:
+
+def _extract_condition(card_text: str) -> str:
+    lower = card_text.lower()
+    if re.search(r"\bновая\b|\bновый\b", lower):
+        return "NEW_ORIGINAL"
+    if re.search(r"б/[уy]", lower):
+        return "USED_ORIGINAL"
+    return "UNKNOWN"
+
+
+def _extract_city(card_text: str) -> str | None:
+    for city in KZ_CITIES:
+        if city in card_text:
+            return city
+    return None
+
+
+async def search_kolesa_live(
+    query_text: str,
+    *,
+    make: str | None = None,
+    model: str | None = None,
+    max_results: int = 50,
+) -> dict | None:
     """Fetch live search results from Kolesa.kz and package as canonical SearchResult payload."""
     clean_query = query_text.strip()
     if not clean_query:
         return None
 
-    url = f"https://kolesa.kz/zapchasti/prodazha/?_txt_={quote(clean_query)}"
+    path = "/zapchasti/prodazha/"
+    if make and model:
+        slug_make = re.sub(r"[^a-z0-9-]+", "-", make.lower()).strip("-")
+        slug_model = re.sub(r"[^a-z0-9-]+", "-", model.lower()).strip("-")
+        if slug_make and slug_model:
+            path = f"/zapchasti/prodazha/{slug_make}/{slug_model}/"
+
+    url = f"https://kolesa.kz{path}?_txt_={quote(clean_query)}"
     try:
-        async with httpx.AsyncClient(timeout=10.0, follow_redirects=True) as client:
+        async with httpx.AsyncClient(timeout=12.0, follow_redirects=True) as client:
             resp = await client.get(url, headers=HEADERS)
             if resp.status_code != 200:
                 return None
@@ -35,11 +89,12 @@ async def search_kolesa_live(query_text: str, max_results: int = 15) -> dict | N
         return None
 
     soup = BeautifulSoup(html, "html.parser")
+    vehicle_resolver = VehicleResolver()
+    part_resolver = PartResolver()
     listings = []
     seen_ids = set()
     now_iso = datetime.now(timezone.utc).isoformat()
 
-    # Search for all links with /a/show/\d+
     for a in soup.find_all("a", href=re.compile(r"/a/show/\d+")):
         href = a.get("href", "")
         m = re.search(r"/a/show/(\d+)", href)
@@ -53,9 +108,9 @@ async def search_kolesa_live(query_text: str, max_results: int = 15) -> dict | N
         if not raw_title or len(raw_title) < 4:
             continue
 
-        # Look up price in nearest parent hierarchy
         price_val = None
         price_quote = ""
+        card_text = ""
         parent = a.parent
         for _ in range(5):
             if not parent:
@@ -67,16 +122,48 @@ async def search_kolesa_live(query_text: str, max_results: int = 15) -> dict | N
                 if 500 <= clean_num <= 50_000_000:
                     price_val = clean_num
                     price_quote = f"{price_val} ₸"
+                    card_text = text_block
                     break
             parent = parent.parent
 
         if not price_val:
             continue
 
+        # Expand one more level to capture the car subtitle and city if available
+        if parent and parent.parent:
+            wider = parent.parent.get_text(" ", strip=True)
+            if len(wider) < 1200:
+                card_text = wider
+
         seen_ids.add(listing_id)
         full_url = urljoin("https://kolesa.kz", href.split("?")[0])
         snap_id = str(uuid.uuid4())
-        content_hash = "sha256:" + hashlib.sha256(f"{listing_id}:{price_val}:{raw_title}".encode()).hexdigest()
+        content_hash = "sha256:" + hashlib.sha256(
+            f"{listing_id}:{price_val}:{raw_title}".encode()
+        ).hexdigest()
+
+        v_make, v_model, v_gen, v_eng, v_year = vehicle_resolver.resolve(card_text or raw_title)
+        p_name, p_side, p_pos, _ = part_resolver.resolve(raw_title)
+        condition = _extract_condition(card_text)
+        city = _extract_city(card_text)
+
+        attrs_norm: dict[str, object] = {"condition": condition}
+        if v_make:
+            attrs_norm["make"] = v_make
+        if v_model:
+            attrs_norm["model"] = v_model
+        if v_gen:
+            attrs_norm["generation"] = v_gen
+        if v_eng:
+            attrs_norm["engine_code"] = v_eng
+        if v_year:
+            attrs_norm["year_from"] = v_year
+        if p_name:
+            attrs_norm["part_name"] = p_name
+        if p_side:
+            attrs_norm["side"] = p_side
+        if p_pos:
+            attrs_norm["position"] = p_pos
 
         listings.append({
             "source": "kolesa_kz",
@@ -89,9 +176,7 @@ async def search_kolesa_live(query_text: str, max_results: int = 15) -> dict | N
             "currency": "KZT",
             "price_parse_status": "PARSED",
             "attributes_raw": {},
-            "attributes_normalized": {
-                "condition": "USED_ORIGINAL",
-            },
+            "attributes_normalized": attrs_norm,
             "evidence": [
                 {
                     "field": "observed_price",
@@ -100,7 +185,7 @@ async def search_kolesa_live(query_text: str, max_results: int = 15) -> dict | N
                     "extractor_version": "live-html-1.0.0",
                 }
             ],
-            "city": "Казахстан",
+            "city": city,
             "published_at": None,
             "listing_status": "ACTIVE",
             "seller_type": "UNKNOWN",
@@ -124,10 +209,9 @@ async def search_kolesa_live(query_text: str, max_results: int = 15) -> dict | N
     if not listings:
         return None
 
-    job_id = str(uuid.uuid4())
     return {
         "schema_version": "1.0.0",
-        "job_id": job_id,
+        "job_id": str(uuid.uuid4()),
         "mode": "LIVE",
         "status": "COMPLETED",
         "query": {"raw": clean_query, "normalized": {}, "search_variants": [], "clarifying_questions": []},
