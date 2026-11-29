@@ -2,6 +2,18 @@
 
 Automated price estimation system for auto parts at the salvage yard «Шрот 47» in Karaganda, Kazakhstan.
 
+## Owner-approved release policy (2026-11-30)
+
+Merge, deploy, production operation and client outbound are authorized for Price Agent and its integration after passing release gates. Authorization is not evidence of runtime activation. Require passing CI, independent QA, verified pricing and compatibility, owner-only end-to-end validation, rollback and kill switch. Client outbound must respect consent, channel rules and human handoff. Never send unverified estimates as confirmed prices.
+
+### Target requirements (implementation status must be verified)
+
+- P0: precise part identity; evidence-backed compatibility; cleaning and deduplication; separate KZ and RU market estimates; fail-closed handling of unreliable estimates and source outages; reproducible calculation evidence.
+- P1: autonomous price refresh; demand and actual sales analysis; inventory liquidity.
+- P2: whole donor vehicle profitability.
+
+Preserve existing implementation and API contracts; reconcile existing PRs and issues before adding work. Platform similarity alone is not proof of compatibility. No fabricated prices or evidence.
+
 ## Features
 
 - **Intelligent normalization**: Converts Russian slang (e.g., "гена", "коробас") to canonical part names
