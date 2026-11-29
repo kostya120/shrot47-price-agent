@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -12,14 +13,17 @@ from src.collectors.parser_import import import_result, latest_candidates, snaps
 
 @pytest.mark.asyncio
 async def test_worker_json_import_history_and_quarantine():
-    worker = os.getenv("PA02_WORKER_SOURCE")
-    if not worker:
-        pytest.skip("PA02_WORKER_SOURCE must point to the Parser Worker source")
+    fixture = Path(__file__).with_name("fixtures") / "parser_worker"
+    pinned = fixture / "index.mjs"
+    manifest = json.loads((fixture / "UPSTREAM.json").read_text(encoding="utf-8"))
+    assert hashlib.sha256(pinned.read_bytes().replace(b"\r\n", b"\n")).hexdigest() == manifest["sha256"]
+    worker = Path(os.environ["PA02_WORKER_SOURCE"]) if "PA02_WORKER_SOURCE" in os.environ else pinned
+    assert worker.is_file()
     probe = Path(__file__).with_name("parser_worker_result.mjs")
     database = create_async_engine("sqlite+aiosqlite:///:memory:")
     try:
         first, second = [
-            json.loads(subprocess.check_output(["node", str(probe), worker, price], encoding="utf-8"))
+            json.loads(subprocess.check_output(["node", str(probe), str(worker.resolve()), price], encoding="utf-8"))
             for price in ("35000 ₸", "37000 ₸")
         ]
         assert first["counts"]["exact_duplicates_merged"] == 1
@@ -38,7 +42,7 @@ async def test_worker_json_import_history_and_quarantine():
         assert latest[0]["region"] == "Караганда"
         for uncertain in ("06A903023.A", "06A903023/06A903024"):
             result = json.loads(subprocess.check_output(
-                ["node", str(probe), worker, "35000 ₸", uncertain], encoding="utf-8"
+                ["node", str(probe), str(worker.resolve()), "35000 ₸", uncertain], encoding="utf-8"
             ))
             assert "oem_number" not in result["listings"][0]["attributes_normalized"]
     finally:

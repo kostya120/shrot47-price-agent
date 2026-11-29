@@ -45,10 +45,10 @@ KZ_CITIES = (
 
 def _extract_condition(card_text: str) -> str:
     lower = card_text.lower()
-    if re.search(r"\bновая\b|\bновый\b", lower):
-        return "NEW_ORIGINAL"
     if re.search(r"б/[уy]", lower):
         return "USED_ORIGINAL"
+    if re.search(r"\bнов(?:ая|ый|ое)\b", re.sub(r"\bкак\s+нов\w+", "", lower)):
+        return "NEW_ORIGINAL"
     return "UNKNOWN"
 
 
@@ -71,14 +71,8 @@ async def search_kolesa_live(
     if not clean_query:
         return None
 
-    path = "/zapchasti/prodazha/"
-    if make and model:
-        slug_make = re.sub(r"[^a-z0-9-]+", "-", make.lower()).strip("-")
-        slug_model = re.sub(r"[^a-z0-9-]+", "-", model.lower()).strip("-")
-        if slug_make and slug_model:
-            path = f"/zapchasti/prodazha/{slug_make}/{slug_model}/"
-
-    url = f"https://kolesa.kz{path}?_txt_={quote(clean_query)}"
+    # Use the general catalog route until model slugs can be verified.
+    url = f"https://kolesa.kz/zapchasti/prodazha/?_txt_={quote(clean_query)}"
     try:
         async with httpx.AsyncClient(timeout=12.0, follow_redirects=True) as client:
             resp = await client.get(url, headers=HEADERS)
@@ -97,7 +91,7 @@ async def search_kolesa_live(
 
     for a in soup.find_all("a", href=re.compile(r"/a/show/\d+")):
         href = a.get("href", "")
-        m = re.search(r"/a/show/(\d+)", href)
+        m = re.fullmatch(r"/a/show/(\d+)(?:[?#].*)?", href)
         if not m:
             continue
         listing_id = m.group(1)
@@ -108,44 +102,35 @@ async def search_kolesa_live(
         if not raw_title or len(raw_title) < 4:
             continue
 
-        price_val = None
-        price_quote = ""
-        card_text = ""
-        parent = a.parent
-        for _ in range(5):
-            if not parent:
-                break
-            text_block = parent.get_text(" ", strip=True)
-            pm = re.search(r"(\d[\d\s]{0,12})\s*(?:₸|тг|kzt|тенге)", text_block, re.I)
-            if pm:
-                clean_num = int("".join(pm.group(1).split()))
-                if 500 <= clean_num <= 50_000_000:
-                    price_val = clean_num
-                    price_quote = f"{price_val} ₸"
-                    card_text = text_block
-                    break
-            parent = parent.parent
-
-        if not price_val:
+        card = a.find_parent(class_="a-card")
+        if card is None:
+            continue
+        price_node = card.select_one(".a-card__price")
+        if price_node is None or price_node.find_parent(class_="a-card") is not card:
+            continue
+        price_quote = price_node.get_text(" ", strip=True)
+        amount = re.fullmatch(r"(\d+|\d{1,3}(?:\s+\d{3})+)\s*(?:₸|тг|kzt|тенге)", price_quote, re.I)
+        if amount is None:
+            continue
+        price_val = int("".join(amount[1].split()))
+        if not 500 <= price_val <= 50_000_000:
             continue
 
-        # Expand one more level to capture the car subtitle and city if available
-        if parent and parent.parent:
-            wider = parent.parent.get_text(" ", strip=True)
-            if len(wider) < 1200:
-                card_text = wider
-
         seen_ids.add(listing_id)
-        full_url = urljoin("https://kolesa.kz", href.split("?")[0])
+        full_url = urljoin("https://kolesa.kz", f"/a/show/{listing_id}")
         snap_id = str(uuid.uuid4())
         content_hash = "sha256:" + hashlib.sha256(
             f"{listing_id}:{price_val}:{raw_title}".encode()
         ).hexdigest()
 
-        v_make, v_model, v_gen, v_eng, v_year = vehicle_resolver.resolve(card_text or raw_title)
+        v_make, v_model, v_gen, v_eng, v_year = vehicle_resolver.resolve(raw_title)
         p_name, p_side, p_pos, _ = part_resolver.resolve(raw_title)
-        condition = _extract_condition(card_text)
-        city = _extract_city(card_text)
+        condition_node = card.select_one(".a-card__condition")
+        condition = _extract_condition(
+            condition_node.get_text(" ", strip=True) if condition_node else raw_title
+        )
+        city_node = card.select_one(".a-card__city")
+        city = _extract_city(city_node.get_text(" ", strip=True)) if city_node else None
 
         attrs_norm: dict[str, object] = {"condition": condition}
         if v_make:
@@ -160,9 +145,9 @@ async def search_kolesa_live(
             attrs_norm["year_from"] = v_year
         if p_name:
             attrs_norm["part_name"] = p_name
-        if p_side:
+        if p_side in {"LEFT", "RIGHT", "BOTH"}:
             attrs_norm["side"] = p_side
-        if p_pos:
+        if p_pos in {"FRONT", "REAR", "CENTER"}:
             attrs_norm["position"] = p_pos
 
         listings.append({

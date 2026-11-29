@@ -55,5 +55,8 @@ async def init_db() -> None:
 
 async def drop_db() -> None:
     """Drop all database tables (use with caution)."""
+    from ..collectors.parser_import import snapshots
+
     async with engine.begin() as conn:
+        await conn.run_sync(snapshots.metadata.drop_all)
         await conn.run_sync(Base.metadata.drop_all)

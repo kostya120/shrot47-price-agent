@@ -5,6 +5,7 @@ from fastapi import HTTPException
 from sqlalchemy.exc import SQLAlchemyError
 
 from ..collectors.history import collect_history
+from ..collectors.parser_contract import ParserContractError
 from ..collectors.parser_import import import_result, latest_candidates
 from ..collectors.live_search import search_kolesa_live
 from ..core.database import engine
@@ -75,11 +76,11 @@ async def analyze(
         raise HTTPException(503, "История продаж временно недоступна") from None
     parser_part = dict(part)
     parser_part["oem_number"] = request.oem_number
-    if request.completeness is None and completeness == "STANDARD":
+    if completeness == "STANDARD":
         parser_part["completeness"] = None
-    now = datetime.now(timezone.utc)
 
     def _filter_and_promote(rows):
+        now = datetime.now(timezone.utc)
         matched = []
         for row in rows:
             try:
@@ -101,7 +102,9 @@ async def analyze(
         return matched
 
     promoted = _filter_and_promote(parser_rows)
-    if live_search_enabled and parser_snapshots_enabled and len(promoted) < 2:
+    if live_search_enabled and parser_snapshots_enabled and len(eligible_observations(
+        [from_listing(row) for row in promoted], vehicle, part
+    )) < 2:
         pos_word = "передний " if position == "FRONT" else "задний " if position == "REAR" else ""
         short_part = f"{pos_word}{canonical_part.split()[0]}".strip()
         queries = [request.query]
@@ -110,7 +113,10 @@ async def analyze(
         for q in queries:
             live_batch = await search_kolesa_live(q, make=make, model=model)
             if live_batch:
-                await import_result(live_batch, database=engine)
+                try:
+                    await import_result(live_batch, database=engine)
+                except ParserContractError:
+                    continue
         await session.commit()
         parser_rows = await latest_candidates(session)
         promoted = _filter_and_promote(parser_rows)
@@ -124,15 +130,16 @@ async def analyze(
     if request.condition in {"GOOD", "EXCELLENT"}:
         external = [row for row in external if row["condition"] != "DEFECT"]
     elif request.condition == "DEFECT":
-        matching_condition = [row for row in external if row["condition"] == "DEFECT"]
-        if matching_condition:
-            external = matching_condition
+        defective_external = [row for row in external if row["condition"] == "DEFECT"]
+        defective_internal = [row for row in internal if row["condition"] == "DEFECT"]
+        if defective_external or defective_internal:
+            external, internal = defective_external, defective_internal
     try:
         result = pricing_calculator.calculate_prices(
             external,
             internal,
-            condition=("GOOD" if not internal and external and all(
-                row["condition"] == request.condition for row in external
+            condition=("GOOD" if (external or internal) and all(
+                row["condition"] == request.condition for row in [*external, *internal]
             ) else request.condition),
             completeness=completeness,
             manager_overrides=request.manager_overrides,

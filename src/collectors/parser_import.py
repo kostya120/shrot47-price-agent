@@ -12,7 +12,7 @@ from ..core.database import engine
 from ..core.dates import as_utc
 from ..normalizers.part_resolver import PartResolver
 from ..normalizers.vehicle_resolver import VehicleResolver
-from .parser_contract import ParserContractError, import_live_candidates
+from .parser_contract import ParserContractError, clean_evidence, import_live_candidates, redact_contact
 
 
 snapshots = Table(
@@ -45,20 +45,35 @@ async def latest_candidates(session) -> list[dict]:
     newest = select(
         snapshots, func.rank().over(
             partition_by=(snapshots.c.source, snapshots.c.listing_id),
-            order_by=snapshots.c.observed_at.desc(),
+            order_by=func.replace(snapshots.c.observed_at, "+00:00", "").desc(),
         ).label("recency"),
     ).subquery()
-    statement = select(newest).where(newest.c.recency == 1)
+    statement = select(newest).where(newest.c.recency == 1).order_by(newest.c.snapshot_id)
     latest = {}
     for record in (await session.execute(statement)).mappings():
         key = record["source"], record["listing_id"]
         group = latest.setdefault(key, [])
-        if not group or group[0]["observed_at"] == record["observed_at"]:
-            group.append(record)
-    return [
-        row for group in latest.values() if len(group) == 1
-        if (row := json.loads(group[0]["payload"]))["verification_status"] == "PROBABLE"
-    ]
+        group.append(record)
+    result = []
+    for group in latest.values():
+        rows = [json.loads(record["payload"]) for record in group]
+        row = rows[0]
+        if any(_capture_data(item) != _capture_data(row) for item in rows[1:]):
+            continue
+        if row["verification_status"] != "PROBABLE" or row.get("listing_status") in {"INACTIVE", "REMOVED"}:
+            continue
+        row["title"] = redact_contact(row["title"])
+        row["parser_evidence"] = clean_evidence(row["parser_evidence"])
+        row["parser_price_quote"] = redact_contact(row["parser_price_quote"])
+        result.append(row)
+    return result
+
+
+def _capture_data(row: dict) -> dict:
+    return {
+        key: value for key, value in row.items()
+        if key not in {"parser_snapshot_id", "parser_job_id", "posted_at"}
+    }
 
 
 async def import_result(batch: dict, database=engine) -> dict:
@@ -98,17 +113,27 @@ async def import_result(batch: dict, database=engine) -> dict:
                 )
                 existing = await connection.scalar(select(snapshots.c.payload).where(*identity))
                 stored = json.loads(existing)
-                enrich = "market_condition" in row and "market_condition" not in stored
-                for field in ("region", "market_condition"):
+                original = json.loads(existing)
+                for field in ("region", "market_condition", "listing_status", "non_sale_offer"):
                     if field in row and field not in stored:
                         stored[field] = row[field]
-                if enrich and stored["part_info"]["condition"] == "UNKNOWN":
-                    stored["part_info"]["condition"] = row["part_info"]["condition"]
-                if stored != row:
+                stored["parser_evidence"] = clean_evidence(stored["parser_evidence"])
+                for field in ("title", "parser_price_quote", "raw_price_text"):
+                    if field in stored:
+                        stored[field] = redact_contact(stored[field] or "")
+                if "vehicle" in stored and "listing_status" not in original:
+                    # Rebuild derived attributes from the original contract on legacy replay.
+                    for field in ("body_type", "engine_volume_l", "fuel_type",
+                                  "transmission_type", "transmission_code", "generation"):
+                        stored["vehicle"][field] = row["vehicle"][field]
+                    if "market_condition" not in original:
+                        stored["part_info"]["condition"] = row["part_info"]["condition"]
+                if (_capture_data(stored) != _capture_data(row)
+                        or as_utc(stored["posted_at"]) != as_utc(row["posted_at"])):
                     raise ParserContractError("Conflicting records for the same Parser snapshot")
-                if enrich:
+                if stored != original:
                     await connection.execute(update(snapshots).where(*identity).values(
-                        payload=json.dumps(row, ensure_ascii=False),
+                        payload=json.dumps(stored, ensure_ascii=False),
                     ))
             inserted += written
     return {"candidates": len(candidates), "quarantine": len(quarantine), "inserted": inserted}

@@ -2,6 +2,8 @@
 from copy import deepcopy
 from datetime import datetime, timezone
 
+from ..normalizers.part_resolver import is_bundle, is_non_sale_offer
+
 
 def decide_parser_candidate(candidate: dict, expected_vehicle: dict, expected_part: dict) -> tuple[dict, dict]:
     required_vehicle = ("make", "model", "generation")
@@ -15,7 +17,7 @@ def decide_parser_candidate(candidate: dict, expected_vehicle: dict, expected_pa
     part_ok = bool(expected_part.get("canonical_name") and actual_part
                    and str(expected_part["canonical_name"]).casefold() == str(actual_part).casefold())
     constraints = [(expected_vehicle, actual_vehicle, key) for key in
-                   ("engine_code", "year_from", "year_to", "body_type", "engine_volume_l",
+                   ("engine_code", "body_type", "engine_volume_l",
                     "fuel_type", "transmission_type", "transmission_code")]
     actual_part_info = candidate.get("part_info") or {}
     constraints += [(expected_part, actual_part_info, key) for key in
@@ -23,7 +25,18 @@ def decide_parser_candidate(candidate: dict, expected_vehicle: dict, expected_pa
     optional_ok = all(not expected.get(key) or (actual.get(key) and
                       str(expected[key]).casefold() == str(actual[key]).casefold())
                       for expected, actual, key in constraints)
-    included = vehicle_ok and part_ok and optional_ok
+    requested_start = expected_vehicle.get("year_from")
+    requested_end = expected_vehicle.get("year_to") or requested_start
+    actual_start = actual_vehicle.get("year_from")
+    actual_end = actual_vehicle.get("year_to") or actual_start
+    years_ok = not (requested_start or requested_end) or (
+        actual_start is not None and actual_end is not None
+        and actual_start <= (requested_start or requested_end) <= requested_end <= actual_end
+    )
+    title = candidate.get("title") or ""
+    available = candidate.get("listing_status") not in {"INACTIVE", "REMOVED"}
+    single_part = not (candidate.get("non_sale_offer") or is_non_sale_offer(title) or is_bundle(title))
+    included = bool(vehicle_ok and part_ok and optional_ok and years_ok and available and single_part)
     reasons = ([{"code": "MATCH_VERIFIED", "explanation": "Vehicle generation and part match exactly"}]
                if included else [{"code": "NEEDS_REVIEW_LOW_SCORE", "explanation": "Strict vehicle and part match was not proven"}])
     decision = {

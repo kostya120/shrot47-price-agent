@@ -404,7 +404,10 @@ def test_csv_and_database_defaults_are_independent_of_cwd(monkeypatch, tmp_path)
     assert settings.market_csv_path.is_absolute()
     assert settings.market_csv_path.exists()
     assert CsvImporter().import_from_file(settings.market_csv_path)
-    assert settings.database_url.startswith("sqlite+aiosqlite:////")
+    from sqlalchemy.engine import make_url
+    from src.core.config import DATABASE_PATH
+
+    assert make_url(settings.database_url).database == DATABASE_PATH.as_posix()
 
 
 def test_calculator_does_not_mutate_and_rejects_bad_dates():

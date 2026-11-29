@@ -20,6 +20,10 @@ def test_existing_database_migration_and_wal_backup(tmp_path):
             "snapshot_id TEXT, observed_at TEXT, payload TEXT, "
             "PRIMARY KEY (source, listing_id, snapshot_id))"
         )
+        connection.execute(
+            "INSERT INTO parser_price_snapshots VALUES "
+            "('kolesa_kz', '123', 'snapshot', '2026-11-22T04:00:00+00:00', '{}')"
+        )
         connection.commit()
         engine = create_engine(f"sqlite:///{source.as_posix()}")
         try:
@@ -30,8 +34,11 @@ def test_existing_database_migration_and_wal_backup(tmp_path):
                 "PRAGMA index_list(parser_price_snapshots)"
             ))
             backup(source, target)
-            with closing(sqlite3.connect(target)) as restored:
+            restored_path = tmp_path / "restored.db"
+            backup(target, restored_path)
+            with closing(sqlite3.connect(restored_path)) as restored:
                 assert restored.execute("SELECT price FROM legacy_prices").fetchone() == (35000,)
+                assert restored.execute("SELECT listing_id FROM parser_price_snapshots").fetchone() == ("123",)
             with pytest.raises(FileExistsError):
                 backup(source, target)
         finally:

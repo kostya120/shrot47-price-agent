@@ -7,8 +7,6 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DATABASE_PATH = PROJECT_ROOT / "shrot47.db"
 DATABASE_URI_PATH = DATABASE_PATH.as_posix()
-if DATABASE_PATH.drive:
-    DATABASE_URI_PATH = "/" + DATABASE_URI_PATH
 
 
 class Settings(BaseSettings):

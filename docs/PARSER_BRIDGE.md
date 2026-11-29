@@ -13,7 +13,7 @@ candidates = import_live_candidates(parser_search_result)
 
 Only actual Kolesa.kz origin, non-synthetic KZT prices, nonzero integers, timezone-aware capture timestamps and price evidence are accepted. Fixture payloads, blocked sources and mixed origins raise `ParserContractError`. Invalid items abort the entire batch.
 
-The adapter deliberately does **not** infer missing vehicle details, part variants, condition or completeness. Descriptions and seller contacts are not copied. A simple phone pattern redacts candidate titles; upstream privacy controls remain mandatory.
+The adapter deliberately does **not** infer missing vehicle details, part variants, condition or completeness. Descriptions and seller contacts are not copied. Phone and email patterns redact candidate titles, evidence quotes and quarantined price text. Upstream privacy controls remain mandatory.
 
 ## Pricing safety
 
@@ -36,16 +36,24 @@ snapshot is idempotent.
 
 After the table is initialized, `PARSER_SNAPSHOTS_ENABLED=true` lets price
 analysis consider the newest snapshot for each source listing through the existing
-compatibility gate. For a local cross-repository test, set `PA02_WORKER_SOURCE`
+compatibility gate. Automated tests run the pinned Worker source and mock its network access.
+To test a different revision locally, set `PA02_WORKER_SOURCE`
 to the path to the Parser Worker's `cloudflare_worker/src/index.mjs` and run
 `python -m pytest tests/test_parser_snapshot_import.py -q`.
+
+Opt-in search requires both `PARSER_SNAPSHOTS_ENABLED=true` and
+`LIVE_SEARCH_ENABLED=true`. Both default to false. When enabled, analysis can
+write search results to the configured SQLite database.
 
 ## PA-03 / PA-04
 
 Before first import on an existing SQLite file, create a verified backup with
-`python -m src.core.sqlite_backup prices.db prices-backup.db`. This uses SQLite's
-online backup API and supports WAL. To restore, stop writers and point the
-application at a separately copied backup file.
+`python -m src.core.sqlite_backup shrot47.db prices-backup.db`. This uses SQLite's
+online backup API and supports WAL. Use the actual SQLite file from
+`DATABASE_URL` if configured. To restore, stop writers, run
+`python -m src.core.sqlite_backup prices-backup.db shrot47-restored.db`,
+and point `DATABASE_URL` at the restored file before restarting. The command
+verifies integrity and refuses to overwrite an existing file.
 
 Import applies an additive, repeatable history-index migration (`init_db()` also runs it). Existing tables
 and snapshots remain readable; if `parser_price_snapshots` has not been created yet, `latest_candidates()`
