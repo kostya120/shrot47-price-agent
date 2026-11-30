@@ -11,6 +11,7 @@ class DeduplicationEngine:
         """Initialize deduplication engine."""
         self.seen_urls = set()
         self.seen_internal_events = set()
+        self.seen_content_hashes = set()
         self.seen_phone_hashes = {}  # phone_hash -> list of observation_ids
         self.seen_description_hashes = {}  # description_hash -> list of observation_ids
 
@@ -29,11 +30,19 @@ class DeduplicationEngine:
             if event_key is not None and event_key in self.seen_internal_events:
                 continue
             url = listing.get("url")
+            evidence = listing.get("evidence_json")
+            content_hash = (
+                evidence.get("parser_content_hash")
+                if isinstance(evidence, dict)
+                else None
+            )
             seller_phone = listing.get("seller_phone")
             description = listing.get("description", "")
 
-            # Skip if URL already seen
+            # Skip if URL or parser content hash already seen
             if url and url in self.seen_urls:
+                continue
+            if content_hash and content_hash in self.seen_content_hashes:
                 continue
 
             # Calculate phone hash
@@ -63,14 +72,16 @@ class DeduplicationEngine:
                     self.seen_internal_events.add(event_key)
                 if url:
                     self.seen_urls.add(url)
+                if content_hash:
+                    self.seen_content_hashes.add(content_hash)
                 if phone_hash:
                     if phone_hash not in self.seen_phone_hashes:
                         self.seen_phone_hashes[phone_hash] = []
                     self.seen_phone_hashes[phone_hash].append(listing.get("id"))
-                if description_hash:
-                    if phone_hash not in self.seen_description_hashes:
-                        self.seen_description_hashes[phone_hash] = []
-                    self.seen_description_hashes[phone_hash].append(description_hash)
+                    if description_hash:
+                        if phone_hash not in self.seen_description_hashes:
+                            self.seen_description_hashes[phone_hash] = []
+                        self.seen_description_hashes[phone_hash].append(description_hash)
 
         return unique_listings
 
@@ -125,5 +136,6 @@ class DeduplicationEngine:
         """Reset deduplication state."""
         self.seen_urls.clear()
         self.seen_internal_events.clear()
+        self.seen_content_hashes.clear()
         self.seen_phone_hashes.clear()
         self.seen_description_hashes.clear()

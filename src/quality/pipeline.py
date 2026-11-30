@@ -17,6 +17,8 @@ def from_listing(listing: dict) -> dict:
         "observed_at": listing.get("posted_at"),
         "observation_type": "MARKET_LISTING",
         "source_type": "EXTERNAL",
+        "source_listing_key": (listing["source"], listing["listing_id"])
+        if listing.get("source") and listing.get("listing_id") else None,
         "vehicle": vehicle,
         "part": {
             **part,
@@ -30,8 +32,13 @@ def from_listing(listing: dict) -> dict:
         "evidence_json": {
             "source": listing.get("source"),
             "url": listing.get("url"),
-            "listing_snapshot_id": listing.get("listing_id"),
-            "evidence_quotes": [listing.get("title", "")],
+            "listing_snapshot_id": listing.get("parser_snapshot_id") or listing.get("listing_id"),
+            "parser_evidence": listing.get("parser_evidence", []),
+            "evidence_quotes": [listing.get("parser_price_quote") or listing.get("title", "")],
+            "parser_job_id": listing.get("parser_job_id"),
+            "parser_snapshot_id": listing.get("parser_snapshot_id"),
+            "parser_content_hash": listing.get("parser_content_hash"),
+            "parser_rules_version": listing.get("parser_rules_version"),
         },
         "seller_phone": listing.get("seller_phone"),
         "description": listing.get("description", ""),
@@ -66,4 +73,16 @@ def eligible_observations(observations: list[dict], vehicle: dict, part: dict) -
         accepted.append(observation)
     # Prefer the latest snapshot of a listing, with fresh request-local dedup state.
     accepted.sort(key=lambda observation: observation["observed_at"], reverse=True)
-    return DeduplicationEngine().deduplicate_listings(accepted)
+    grouped = {}
+    unique = []
+    for observation in accepted:
+        key = observation.get("source_listing_key")
+        if key is None:
+            unique.append(observation)
+            continue
+        group = grouped.setdefault(key, [])
+        if not group or group[0]["observed_at"] == observation["observed_at"]:
+            group.append(observation)
+    unique.extend(group[0] for group in grouped.values()
+                  if len({item["price_kzt"] for item in group}) == 1)
+    return DeduplicationEngine().deduplicate_listings(unique)

@@ -101,6 +101,56 @@ async def test_matching_data_and_repeated_requests(monkeypatch):
         assert len(body["evidence_items"]) == 2
 
 
+async def test_price_range_after_duplicate_url_variant(monkeypatch):
+    duplicate = listing(1, url="https://example.com/listing/1?ref=other")
+    monkeypatch.setattr(main, "real_data", [listing(), duplicate, listing(2, price=34000)])
+    response = await post({"query": "Генератор Passat B5 AEB"})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["external_market"]["count"] == 2
+    assert body["external_market"]["min_kzt"] == 30000
+    assert body["external_market"]["max_kzt"] == 34000
+    assert body["external_market"]["median_kzt"] == 32000
+    assert body["shrot47_recommendation"]["recommended_price"] == 32000
+    assert body["shrot47_recommendation"]["confidence_level"] in {"LOW", "MEDIUM", "HIGH"}
+
+
+async def test_conflicting_duplicate_is_excluded_in_both_orders(monkeypatch):
+    records = [listing(1), listing(1, price=90000), listing(2, price=34000)]
+    for ordered in (records, list(reversed(records))):
+        monkeypatch.setattr(main, "real_data", ordered)
+        response = await post({"query": "Генератор Passat B5 AEB"})
+        assert_no_price(response)
+        assert response.json()["external_market"]["count"] == 1
+
+
+async def test_parser_market_filters(monkeypatch):
+    from src.api import analysis
+
+    def parser_row(index, price, **overrides):
+        row = listing(index, price=price, source="kolesa_kz", region="Караганда", **overrides)
+        row.update(parser_job_id="job", parser_snapshot_id=str(index),
+                   parser_rules_version="v1", parser_price_quote=f"{price} ₸")
+        row["part_info"]["oem_number"] = "OEM-1"
+        return row
+
+    rows = [parser_row(1, 30000), parser_row(2, 34000),
+            parser_row(3, 90000, posted_at=(NOW - timedelta(days=91)).isoformat()),
+            parser_row(4, 91000, market_condition="NEW_ORIGINAL"), parser_row(5, 92000)]
+    rows[-1]["part_info"]["oem_number"] = "OEM-2"
+
+    async def candidates(_):
+        return rows
+
+    monkeypatch.setattr(main.settings, "parser_snapshots_enabled", True)
+    monkeypatch.setattr(analysis, "latest_candidates", candidates)
+    query = {"query": "Генератор Passat B5 AEB", "oem_number": "OEM-1", "region": "Караганда"}
+    body = (await post(query)).json()
+    assert body["external_market"]["count"] == 2
+    assert body["external_market"]["median_kzt"] == 32000
+    assert_no_price(await post({**query, "region": "Алматы"}))
+
+
 @pytest.mark.parametrize(
     "updates",
     [
@@ -354,7 +404,10 @@ def test_csv_and_database_defaults_are_independent_of_cwd(monkeypatch, tmp_path)
     assert settings.market_csv_path.is_absolute()
     assert settings.market_csv_path.exists()
     assert CsvImporter().import_from_file(settings.market_csv_path)
-    assert settings.database_url.startswith("sqlite+aiosqlite:////")
+    from sqlalchemy.engine import make_url
+    from src.core.config import DATABASE_PATH
+
+    assert make_url(settings.database_url).database == DATABASE_PATH.as_posix()
 
 
 def test_calculator_does_not_mutate_and_rejects_bad_dates():

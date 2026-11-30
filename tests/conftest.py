@@ -1,5 +1,6 @@
 """API tests use isolated SQLite history, never the operator's database."""
 
+import httpx
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -28,3 +29,13 @@ def history_database(tmp_path):
     yield path
     main.app.dependency_overrides.clear()
     main.app.dependency_overrides.update(previous)
+
+
+
+@pytest.fixture(autouse=True)
+def block_live_http(monkeypatch):
+    def deny(*args, **kwargs):
+        raise AssertionError("Network HTTP is disabled during tests")
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", deny)
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", deny)

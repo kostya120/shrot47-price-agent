@@ -101,3 +101,25 @@ class PartResolver:
         if any(word in text_lower for word in ["в сборе", "с навесным", "комплект", "с навесными"]):
             return "COMPLETE"
         return None
+
+
+_NON_SALE = re.compile(
+    r"\b(?:ремонт(?:ируем)?|услуг[аи]|диагностика|восстановление|установка|"
+    r"repair|installation|service|куплю|выкуп)\b", re.I,
+)
+_BUNDLE = re.compile(r"\b(?:комплект|набор|лот|bundle|пара)\b", re.I)
+
+
+def is_non_sale_offer(text: str) -> bool:
+    return bool(_NON_SALE.search(text))
+
+
+def is_bundle(title: str) -> bool:
+    if _BUNDLE.search(title):
+        return True
+    resolver = PartResolver()
+    names = {
+        resolver.resolve(fragment)[0]
+        for fragment in re.split(r"\s+и\s+|[+,;]|\s+/\s+", title, flags=re.I)
+    }
+    return len(names - {None}) > 1

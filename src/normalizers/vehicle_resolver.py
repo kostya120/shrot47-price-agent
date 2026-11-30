@@ -100,6 +100,7 @@ class VehicleResolver:
             "g-class": "Mercedes",
             "passat": "Volkswagen",
             "golf": "Volkswagen",
+            "гольф": "Volkswagen",
             "jetta": "Volkswagen",
             "polo": "Volkswagen",
             "tiguan": "Volkswagen",
@@ -404,7 +405,11 @@ class VehicleResolver:
                 return "XV" + match.group(1)
 
         # Check for single-digit generations first (Golf 4, Civic 8, etc.)
-        single_digit_match = re.search(r"(?<![\w.])([1-9])(?![\w.])", text)
+        single_digit_match = re.search(
+            r"\b(?:golf|гольф|civic|сивик|corolla|королла|focus|фокус|astra|астра)"
+            r"(?:\s+|\s*[-–]\s*)(?:mk\s*)?([1-9])(?![\w.]|\s+(?:контакт|пин|штук|тыс|\d{3}(?![\d.]))|\s*₸)",
+            text, re.I,
+        )
         if single_digit_match and model in ["Golf", "Civic", "Corolla", "Focus", "Astra"]:
             return single_digit_match.group(1)
 
@@ -418,7 +423,6 @@ class VehicleResolver:
             r"\bSG(\d+)\b",  # Subaru: SG5, SG9
             r"\bZ(\d+)\b",  # Nissan: Z32, Z33
             r"\bС(\d+)\b",  # Cyrillic C (Toyota): C150
-            r"\b(\d{3})\b",  # Three digits (e.g., 150 for Corolla, 124 for Mercedes)
         ]
 
         for pattern in generation_patterns:
@@ -429,13 +433,18 @@ class VehicleResolver:
                 # Handle Cyrillic C -> Latin C
                 if full_match.startswith("С"):
                     full_match = "C" + full_match[1:]
-                # Handle three-digit codes
-                if full_match.isdigit() and len(full_match) == 3:
-                    if model == "Corolla":
-                        return "C" + full_match
-                    if model == "E-Class":
-                        return "W" + full_match
                 return full_match.upper()
+
+        # Bare three-digit chassis codes need explicit model context.
+        model_codes = {
+            "Corolla": (r"\b(?:corolla|королла)\s+(1[0-9]{2})\b", "C"),
+            "E-Class": (r"\b(?:e-class|е-класс|mercedes|мерседес)\s+(1[0-9]{2}|2[0-9]{2})\b", "W"),
+        }
+        if model in model_codes:
+            pattern, prefix = model_codes[model]
+            match = re.search(pattern + r"(?!\s*(?:₸|тг))", text, re.I)
+            if match:
+                return prefix + match[1]
 
         # Check for Cyrillic generation indicators
         text_lower = text.lower()

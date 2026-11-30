@@ -1,0 +1,7 @@
+{
+  "repository": "https://github.com/kostya120/shrot47-kolesa-parser",
+  "path": "contracts/v1/shrot47-contract-v1.schema.json",
+  "commit": "e692daa9032338b81fc73bc5c48718501976b0b4",
+  "upstream_sha256": "3512622f74bcfe8f8e8c1aa0b08138b3a85bd40773c3c5f39e45a1e8e5c50bdd",
+  "sha256": "2cd58f88c0527dd67c270825d27b86025122e0a8c1a05156f05158e1d9bcedef"
+}

@@ -5,14 +5,18 @@ from functools import lru_cache
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
+DATABASE_PATH = PROJECT_ROOT / "shrot47.db"
+DATABASE_URI_PATH = DATABASE_PATH.as_posix()
 
 
 class Settings(BaseSettings):
     """Application settings loaded from environment variables."""
 
     # Database
-    database_url: str = f"sqlite+aiosqlite:///{PROJECT_ROOT / 'shrot47.db'}"
+    database_url: str = f"sqlite+aiosqlite:///{DATABASE_URI_PATH}"
     demo_mode: bool = False
+    parser_snapshots_enabled: bool = False
+    live_search_enabled: bool = False
     market_csv_path: Path = PROJECT_ROOT / "data" / "real_market_data.csv"
 
     # Optional LLM API Keys (not required for core functionality)
