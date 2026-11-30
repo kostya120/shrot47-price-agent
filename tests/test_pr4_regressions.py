@@ -280,9 +280,47 @@ async def test_verified_defective_csv_listing_excluded_for_good_request(monkeypa
 
 @pytest.mark.parametrize("title, generation", [
     ("Генератор Golf 4 1.9 TDI", "4"),
+    ("Генератор Golf-4 ALH", "4"),
+    ("Генератор Гольф-4 ALH", "4"),
+    ("Генератор Golf-4 контакта", None),
     ("Генератор Golf ALH 4 контакта", None),
     ("Генератор Golf 4 контакта", None),
     ("Генератор Golf 4 000 ₸", None),
 ])
 def test_generation_requires_model_context(title, generation):
     assert VehicleResolver().resolve(title)[2] == generation
+
+
+@pytest.mark.parametrize("condition, observed", [("DEFECT", "GOOD"), ("GOOD", "DEFECT")])
+async def test_incompatible_condition_never_supplies_recommendation(monkeypatch, condition, observed):
+    row, = import_live_candidates(_live_payload("771", 25000, condition="FAULTY"))
+    row["part_info"]["condition"] = observed
+    row["verification_status"] = "VERIFIED"
+    for key in list(row):
+        if key.startswith("parser_"):
+            del row[key]
+    monkeypatch.setattr(main, "real_data", [row])
+    matching = {
+        "price_kzt": 30000, "observed_at": datetime.now(timezone.utc) - timedelta(days=1),
+        "source_type": "INTERNAL_CRM", "observation_type": "FINAL_SALE_PRICE",
+        "part_name": "Генератор", "verification_status": "VERIFIED",
+        "condition": observed, "vehicle": row["vehicle"],
+        "part": {"canonical_name": "Генератор", "completeness": "STANDARD"},
+        "evidence_json": {"sale_id": "sale-771", "evidence_quotes": ["30 000 KZT"]},
+    }
+
+    async def history(_session):
+        return [matching]
+
+    monkeypatch.setattr(analysis, "collect_history", history)
+    async with AsyncClient(transport=ASGITransport(app=main.app), base_url="http://test") as client:
+        response = await client.post("/api/v1/price/analyze", json={
+            "query": "Генератор Golf-4 ALH", "condition": condition,
+        })
+    assert response.status_code == 200
+    data = response.json()
+    assert data["normalized_vehicle"]["engine_code"] == "ALH"
+    assert data["normalized_vehicle"]["generation"] == "4"
+    assert data["external_market"]["count"] == 0
+    assert data["shrot47_history"]["verified_sales_count"] == 0
+    assert data["status"] == "INSUFFICIENT_DATA"

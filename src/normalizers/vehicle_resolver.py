@@ -100,6 +100,7 @@ class VehicleResolver:
             "g-class": "Mercedes",
             "passat": "Volkswagen",
             "golf": "Volkswagen",
+            "гольф": "Volkswagen",
             "jetta": "Volkswagen",
             "polo": "Volkswagen",
             "tiguan": "Volkswagen",
@@ -406,7 +407,7 @@ class VehicleResolver:
         # Check for single-digit generations first (Golf 4, Civic 8, etc.)
         single_digit_match = re.search(
             r"\b(?:golf|гольф|civic|сивик|corolla|королла|focus|фокус|astra|астра)"
-            r"\s+(?:mk\s*)?([1-9])(?![\w.]|\s+(?:контакт|пин|штук|тыс|\d{3}(?![\d.]))|\s*₸)",
+            r"(?:\s+|\s*[-–]\s*)(?:mk\s*)?([1-9])(?![\w.]|\s+(?:контакт|пин|штук|тыс|\d{3}(?![\d.]))|\s*₸)",
             text, re.I,
         )
         if single_digit_match and model in ["Golf", "Civic", "Corolla", "Focus", "Astra"]:

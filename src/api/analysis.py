@@ -129,11 +129,11 @@ async def analyze(
     )
     if request.condition in {"GOOD", "EXCELLENT"}:
         external = [row for row in external if row["condition"] != "DEFECT"]
+        internal = [row for row in internal if row["condition"] != "DEFECT"]
     elif request.condition == "DEFECT":
-        defective_external = [row for row in external if row["condition"] == "DEFECT"]
-        defective_internal = [row for row in internal if row["condition"] == "DEFECT"]
-        if defective_external or defective_internal:
-            external, internal = defective_external, defective_internal
+        # Never derive a defective-price recommendation from working parts.
+        external = [row for row in external if row["condition"] == "DEFECT"]
+        internal = [row for row in internal if row["condition"] == "DEFECT"]
     try:
         result = pricing_calculator.calculate_prices(
             external,
