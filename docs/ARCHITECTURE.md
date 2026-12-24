@@ -256,13 +256,14 @@ uvicorn src.api.main:app --reload
 
 ### Production
 ```bash
-# Set DATABASE_URL to PostgreSQL/Supabase
+# Set DATABASE_URL and PRICE_AGENT_API_KEY first. Do not publish the port without the key.
 uvicorn src.api.main:app --host 0.0.0.0 --port 8000 --workers 4
 ```
 
 ## Security Considerations
 
-- No API keys in code (use `.env` or secret manager)
+- No API keys in code (use `.env` or a secret manager, and never commit `.env`)
+- Network clients need `PRICE_AGENT_API_KEY`. Direct loopback access does not.
 - Evidence-first prevents data poisoning
 - Quarantine/rejection logic excludes invalid observations
 - SQL injection protection via SQLAlchemy ORM
