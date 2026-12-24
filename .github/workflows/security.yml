@@ -37,7 +37,7 @@ jobs:
       - name: Audit installed dependencies
         run: |
           python -m pip install pip-audit
-          python -m pip-audit
+          pip-audit
   python:
     runs-on: ubuntu-latest
     timeout-minutes: 10
