@@ -7,6 +7,8 @@ from ..core.config import get_settings
 from .analysis import analyze
 from fastapi.responses import HTMLResponse
 
+from .guard import NetworkGuardMiddleware
+
 from ..schemas.price import PriceAnalysisRequest, PriceAnalysisResponse
 from ..schemas.health import HealthResponse
 from ..normalizers.vehicle_resolver import VehicleResolver
@@ -21,6 +23,7 @@ app = FastAPI(
     description="Price estimation system for «Шрот 47» auto salvage yard",
     version="0.1.0",
 )
+app.add_middleware(NetworkGuardMiddleware)
 
 
 # Initialize components
@@ -139,6 +142,17 @@ async def web_ui():
                         value="0"
                     >
                 </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Ключ доступа</label>
+                    <input
+                        type="password"
+                        id="apiKey"
+                        name="apiKey"
+                        autocomplete="off"
+                        class="w-full px-3 py-2 border border-gray-300 rounded-md"
+                        placeholder="Нужен только если открываете не с этого компьютера"
+                    >
+                </div>
                 <button
                     type="submit"
                     class="w-full bg-blue-600 text-white py-2 px-4 rounded-md hover:bg-blue-700 transition"
@@ -218,6 +232,9 @@ async def web_ui():
     </div>
 
     <script>
+        const storedKey = sessionStorage.getItem('priceAgentKey');
+        if (storedKey) document.getElementById('apiKey').value = storedKey;
+
         document.getElementById('priceForm').addEventListener('submit', async (e) => {
             e.preventDefault();
 
@@ -225,6 +242,8 @@ async def web_ui():
             const condition = document.getElementById('condition').value;
             const completeness = document.getElementById('completeness').value;
             const markup = parseInt(document.getElementById('markup').value) || 0;
+            const apiKey = document.getElementById('apiKey').value.trim();
+            if (apiKey) sessionStorage.setItem('priceAgentKey', apiKey);
 
             const requestBody = {
                 query,
@@ -236,11 +255,17 @@ async def web_ui():
             try {
                 const response = await fetch('/api/v1/price/analyze', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: {
+                        'Content-Type': 'application/json',
+                        ...(apiKey ? {'X-API-Key': apiKey} : {})
+                    },
                     body: JSON.stringify(requestBody)
                 });
 
                 const data = await response.json();
+                if (response.status === 401) {
+                    throw new Error('Нет доступа. Введите ключ доступа сервера.');
+                }
                 if (!response.ok) {
                     throw new Error(typeof data.detail === 'string' ? data.detail : 'Проверьте параметры запроса');
                 }

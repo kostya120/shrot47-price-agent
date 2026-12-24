@@ -62,12 +62,18 @@ API validation, data loading, demo mode and history availability.
 ### Starting the Server
 
 ```bash
-# Development mode with auto-reload
-uvicorn src.api.main:app --reload --host 0.0.0.0 --port 8000
+# This computer only. No API key is required.
+uvicorn src.api.main:app --reload --host 127.0.0.1 --port 8000
 
-# Production mode
-uvicorn src.api.main:app --host 0.0.0.0 --port 8000 --workers 4
+# Local network or a reverse proxy: set PRICE_AGENT_API_KEY in .env first.
+# uvicorn src.api.main:app --host 0.0.0.0 --port 8000 --workers 4
 ```
+
+Requests that do not come directly from this machine are rejected with HTTP 401
+unless they send header `X-API-Key` (or `Authorization: Bearer`) matching
+`PRICE_AGENT_API_KEY`. A proxy's `X-Forwarded-For` does not count as local access.
+`/docs`, `/redoc` and `/openapi.json` use the same rule. The manager page asks
+for the key and keeps it in the browser tab, not in the repository.
 
 ### Using the API
 

@@ -67,6 +67,14 @@ rounded up and maximum rounded down to 500 KZT. A corridor with no such value is
 Numerically overflowing adjustments return HTTP 422. Limits never manufacture a price when
 the underlying data is insufficient.
 
+## Network access
+
+`/api/`, `/docs`, `/redoc` and `/openapi.json` answer a direct connection from
+this computer (`127.0.0.1`) without a key. Any other client, including a request
+that arrived through a proxy (`X-Forwarded-For` or `Forwarded`), needs
+`PRICE_AGENT_API_KEY` in the `X-API-Key` header or as `Authorization: Bearer`.
+The manager page stores that key in the browser tab only. Do not commit it.
+
 ## Verification and interface
 
 Run `python -m pytest -q` with Python 3.11+ and Node.js 22+. HTTP tests use a temporary SQLite

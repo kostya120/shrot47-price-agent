@@ -19,6 +19,10 @@ class Settings(BaseSettings):
     openai_api_key: str | None = None
     gemini_api_key: str | None = None
 
+    # Required for any client that is not on this machine.
+    # Leave unset for local use at 127.0.0.1. Set before binding a network interface.
+    price_agent_api_key: str | None = None
+
     # External Market Scraping (optional)
     serpapi_key: str | None = None
     kolesa_api_key: str | None = None
